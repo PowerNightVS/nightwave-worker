@@ -6,11 +6,7 @@ The render worker for the NightWave music channel. It runs on GitHub Actions eve
 
 **Settings → Secrets and variables → Actions**
 
-Variables tab:
-- `SUPABASE_URL`: your Supabase project URL
-- `DASHBOARD_URL`: your dashboard URL
-
-Secrets tab:
+Secrets tab (the Supabase and dashboard URLs are already set in the workflow):
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`

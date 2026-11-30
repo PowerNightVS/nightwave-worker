@@ -41,8 +41,8 @@ jobs:
           RUN_BUDGET_MINUTES: "240"
           DATA_DIR: ${{ runner.temp }}/nightwave
           RENDER_PRESET: medium
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://oifxigwecmupiyfbbihd.supabase.co' }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://nightwave-studio.vercel.app' }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
