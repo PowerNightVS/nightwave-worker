@@ -1,0 +1,50 @@
+# NightWave render worker on GitHub Actions (free on public repositories).
+# Every 15 minutes it wakes up, does any pending work (compose, render, upload), then stops.
+name: NightWave worker
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+# never run two at once; a new trigger waits for the running one
+concurrency:
+  group: nightwave-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install FFmpeg (with libass + HarfBuzz)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fontconfig
+          ffmpeg -hide_banner -filters | grep -q " ass " && echo "libass OK"
+
+      - run: npm ci --omit=dev
+
+      - name: Run worker (one pass)
+        env:
+          RUN_ONCE: "1"
+          RUN_BUDGET_MINUTES: "240"
+          DATA_DIR: ${{ runner.temp }}/nightwave
+          RENDER_PRESET: medium
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: npx tsx src/index.ts
