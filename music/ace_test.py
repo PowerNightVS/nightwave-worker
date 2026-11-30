@@ -1,39 +1,47 @@
-"""Test ACE-Step 1.5 on a CPU-only GitHub runner: generate a few instrumentals and time them."""
-import json, os, subprocess, sys, time, glob, shutil
+"""Test ACE-Step 1.5 on a CPU-only GitHub runner: load only the music model (no planner LM),
+generate a few instrumentals, and time them."""
+import json, os, sys, time, glob, subprocess, resource
+
+sys.path.insert(0, os.getcwd())  # run from inside the ACE-Step checkout
+from acestep.handler import AceStepHandler
+from acestep.llm_inference import LLMHandler
+from acestep.inference import GenerationParams, GenerationConfig, generate_music
+
+def rss_gb():
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 / 1024
 
 OUT = os.path.abspath("../samples"); os.makedirs(OUT, exist_ok=True)
 SECONDS = int(os.environ.get("ACE_SECONDS", "120"))
+QUANT = os.environ.get("ACE_QUANT") or None
 TRACKS = [
     ("lofi", 82, "lofi hip hop, mellow Rhodes electric piano chords, dusty boom bap drums, warm upright bass, soft vinyl crackle, rainy night, relaxing study beats, jazzy"),
     ("synthwave", 104, "synthwave, retro 80s analog synth lead melody, driving arpeggiated bass, gated reverb drums, lush warm pads, neon night drive, nostalgic, cinematic"),
     ("piano", 72, "emotional solo grand piano with soft string ensemble, cinematic, calm, slow, gentle reverb, peaceful night, heartfelt melody"),
 ]
+
+t0 = time.time()
+dit = AceStepHandler()
+msg, ok = dit.initialize_service(project_root=os.getcwd(), config_path="acestep-v15-turbo", device="cpu", quantization=QUANT)
+print(f"[load] ok={ok} in {time.time()-t0:.0f}s, peak RAM {rss_gb():.1f} GB · {msg[:300]}", flush=True)
+if not ok:
+    sys.exit(1)
+llm = LLMHandler()  # not initialised: the planner LM is skipped
+
 results = []
-for name, bpm, caption in TRACKS:
+for i, (name, bpm, caption) in enumerate(TRACKS):
     save = os.path.abspath(f"out_{name}")
-    cfg = f'''config_path = "acestep-v15-turbo"
-device = "cpu"
-thinking = false
-caption = {json.dumps(caption)}
-lyrics = "[Instrumental]"
-instrumental = true
-duration = {SECONDS}
-bpm = {bpm}
-batch_size = 1
-audio_format = "wav"
-save_dir = {json.dumps(save)}
-'''
-    open(f"cfg_{name}.toml", "w").write(cfg)
-    t0 = time.time()
-    print(f"=== generating {name} ===", flush=True)
-    p = subprocess.run([sys.executable, "-u", "cli.py", "-c", f"cfg_{name}.toml"])
-    took = time.time() - t0
-    wavs = sorted(glob.glob(os.path.join(save, "**", "*.wav"), recursive=True), key=os.path.getmtime)
-    ok = bool(wavs)
+    params = GenerationParams(caption=caption, lyrics="[Instrumental]", instrumental=True, bpm=bpm, duration=SECONDS,
+                              thinking=False, use_cot_metas=False, use_cot_caption=False, use_cot_language=False, seed=1234 + i)
+    config = GenerationConfig(batch_size=1, audio_format="wav")
+    t1 = time.time()
+    res = generate_music(dit, llm, params, config, save_dir=save)
+    took = time.time() - t1
+    ok = bool(res.success and res.audios)
     if ok:
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wavs[-1], "-b:a", "192k", os.path.join(OUT, f"{name}.mp3")], check=True)
-    else:
-        print(f"no audio produced for {name} (exit {p.returncode})", flush=True)
-    results.append({"name": name, "ok": ok, "seconds_audio": SECONDS, "seconds_to_make": round(took, 1)})
+        src = res.audios[0]["path"]
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-b:a", "192k", os.path.join(OUT, f"{name}.mp3")], check=True)
+    results.append({"name": name, "ok": ok, "seconds_audio": SECONDS, "seconds_to_make": round(took, 1), "peak_ram_gb": round(rss_gb(), 1),
+                    "error": None if ok else str(res.error)[:500]})
     print(json.dumps(results[-1]), flush=True)
-json.dump(results, open(os.path.join(OUT, "timing.json"), "w"), indent=2)
+json.dump({"load_seconds": round(time.time() - t0 - sum(r["seconds_to_make"] for r in results), 1), "quantization": QUANT, "tracks": results},
+          open(os.path.join(OUT, "timing.json"), "w"), indent=2)

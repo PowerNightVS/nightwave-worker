@@ -7,6 +7,9 @@ on:
       seconds:
         description: "Length of each test track (seconds)"
         default: "120"
+      quant:
+        description: "Optional weight compression (empty, int8_weight_only)"
+        default: ""
 
 permissions:
   contents: write
@@ -40,10 +43,20 @@ jobs:
             diskcache numba "vector-quantize-pytorch>=1.27.15" "torchao>=0.16.0,<0.17.0" toml modelscope typer-slim \
             pytorch-wavelets pywavelets huggingface_hub peft matplotlib python-dotenv
 
+      - name: Download model (music model, audio decoder, text encoder; no planner LM)
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download(repo_id="ACE-Step/Ace-Step1.5", local_dir="ace/checkpoints",
+                            allow_patterns=["acestep-v15-turbo/*", "vae/*", "Qwen3-Embedding-0.6B/*", "config.json"], max_workers=8)
+          PY
+          du -sh ace/checkpoints/*
+
       - name: Generate test tracks
         working-directory: ace
         env:
           ACE_SECONDS: ${{ github.event.inputs.seconds }}
+          ACE_QUANT: ${{ github.event.inputs.quant }}
         run: python -u ../music/ace_test.py; df -h /; free -g
 
       - name: Publish samples to the "samples" branch
