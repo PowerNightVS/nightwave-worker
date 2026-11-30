@@ -25,14 +25,15 @@ save_dir = {json.dumps(save)}
 '''
     open(f"cfg_{name}.toml", "w").write(cfg)
     t0 = time.time()
-    p = subprocess.run([sys.executable, "cli.py", "-c", f"cfg_{name}.toml"], capture_output=True, text=True)
+    print(f"=== generating {name} ===", flush=True)
+    p = subprocess.run([sys.executable, "-u", "cli.py", "-c", f"cfg_{name}.toml"])
     took = time.time() - t0
     wavs = sorted(glob.glob(os.path.join(save, "**", "*.wav"), recursive=True), key=os.path.getmtime)
     ok = bool(wavs)
     if ok:
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wavs[-1], "-b:a", "192k", os.path.join(OUT, f"{name}.mp3")], check=True)
     else:
-        print(p.stdout[-3000:]); print(p.stderr[-6000:])
+        print(f"no audio produced for {name} (exit {p.returncode})", flush=True)
     results.append({"name": name, "ok": ok, "seconds_audio": SECONDS, "seconds_to_make": round(took, 1)})
     print(json.dumps(results[-1]), flush=True)
 json.dump(results, open(os.path.join(OUT, "timing.json"), "w"), indent=2)

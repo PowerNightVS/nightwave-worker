@@ -18,6 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Free disk space (the model needs ~10 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup /usr/share/swift || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h / && free -g
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -26,12 +32,6 @@ jobs:
 
       - name: Get ACE-Step 1.5
         run: git clone --depth 1 https://github.com/ACE-Step/ACE-Step-1.5 ace
-
-      - name: Cache model weights
-        uses: actions/cache@v4
-        with:
-          path: ace/checkpoints
-          key: ace-step-15-checkpoints-v1
 
       - name: Install (CPU PyTorch)
         run: |
@@ -44,7 +44,7 @@ jobs:
         working-directory: ace
         env:
           ACE_SECONDS: ${{ github.event.inputs.seconds }}
-        run: python ../music/ace_test.py
+        run: python -u ../music/ace_test.py; df -h /; free -g
 
       - name: Publish samples to the "samples" branch
         if: always()
