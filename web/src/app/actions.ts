@@ -194,6 +194,7 @@ export async function saveSettings(f: FormData) {
       min_seconds: Math.max(60, Math.min(300, Number(str(f, "min_seconds")) || 150)),
       max_seconds: Math.max(60, Math.min(300, Number(str(f, "max_seconds")) || 210)),
       prompt_extra: str(f, "prompt_extra").slice(0, 300),
+      engine: str(f, "engine") === "elevenlabs" ? "elevenlabs" : "builtin",
     },
   }).eq("id", 1);
   await logAction("Settings saved");

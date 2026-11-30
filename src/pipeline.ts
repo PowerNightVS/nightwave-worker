@@ -5,6 +5,7 @@ import { generateImage, routeFor, textTask, extractJson } from "./ai.js";
 import { buildMetadata, buildMusicMetadata } from "./metadata.js";
 import { composeTrack, DEFAULT_MUSIC, elevenKey, GENRE_LABEL, nameTrack, planTrack } from "./music.js";
 import { produce } from "./produce.js";
+import { composeOriginal } from "./composer/index.js";
 import { ensureDir, jobPath, makePreview, type Quality } from "./render.js";
 import { guessMood, type Mood, type StyleOptions } from "./style.js";
 import { nextRunAt } from "./time.js";
@@ -48,27 +49,41 @@ const hasLyrics = (song: any) => !!song.lyrics_lrc?.includes("[") && !!song.lyri
 
 /** AI-music mode: compose a brand-new original track, store it + a generation record (proof), add it to the library. */
 async function generateAiSong(s: any, jobId: string) {
-  const key = await elevenKey();
-  if (!key) throw new Error("AI music mode needs an ElevenLabs API key — add it on the AI Keys page (provider: ElevenLabs).");
   await setJob(jobId, { status: "choosing", progress: 3 });
   const { data: recentAi } = await db().from("songs").select("title, genre").eq("source", "ai").order("created_at", { ascending: false }).limit(80);
   const ms = { ...DEFAULT_MUSIC, ...(s.music_settings ?? {}) };
   const plan = planTrack(ms, (recentAi ?? []).map((r: any) => r.genre));
   const title = await nameTrack(plan, (recentAi ?? []).map((r: any) => r.title));
-  await log("info", `Composing "${title}" (${plan.genre}, ${plan.seconds}s)`, { prompt: plan.prompt });
-  const audio = await composeTrack(plan, key, !ms.vocals);
+  const engine: string = ms.engine ?? "builtin";
+  let audio: Buffer | null = null, record: Record<string, unknown> = {}, model = "", seconds = plan.seconds;
+
+  if (engine === "elevenlabs") {
+    const key = await elevenKey();
+    if (!key) await log("warn", "Music engine is ElevenLabs but no key is saved — using the built-in composer");
+    else {
+      try {
+        await log("info", `Composing "${title}" with ElevenLabs (${plan.genre}, ${plan.seconds}s)`, { prompt: plan.prompt });
+        audio = await composeTrack(plan, key, !ms.vocals);
+        model = "elevenlabs music_v1";
+        record = { generator: "ElevenLabs Music API", model: "music_v1", prompt: plan.prompt, note: "Commercial use (YouTube monetization) requires a paid ElevenLabs plan at generation time." };
+      } catch (e: any) {
+        await log("warn", `ElevenLabs failed — using the built-in composer instead`, { error: String(e?.message ?? e).slice(0, 300) });
+      }
+    }
+  }
+  if (!audio) {
+    await log("info", `Composing "${title}" with the built-in NightWave Composer (${plan.genre}, ${plan.seconds}s)`);
+    const t = await composeOriginal(plan.genre, plan.seconds, ms.prompt_extra ?? "");
+    audio = t.mp3; record = t.record; seconds = Math.round(t.seconds); model = `nightwave-composer · ${t.summary}`;
+  }
   const id = crypto.randomUUID();
   const audioKey = await upload("audio", `ai/${id}.mp3`, audio, "audio/mpeg");
-  const record = {
-    generator: "ElevenLabs Music API", model: "music_v1", created_at: new Date().toISOString(), prompt: plan.prompt,
-    genre: plan.genre, bpm: plan.bpm, length_seconds: plan.seconds, title, channel: s.channel_name,
-    note: "Original track generated for this channel. Commercial use (YouTube monetization) requires a paid ElevenLabs plan at generation time.",
-  };
+  record = { ...record, created_at: new Date().toISOString(), genre: plan.genre, length_seconds: seconds, title, channel: s.channel_name };
   const proofKey = await upload("proofs", `ai/${id}.json`, Buffer.from(JSON.stringify(record, null, 2)), "application/json");
   const { data: song, error } = await db().from("songs").insert({
-    title, singer: s.channel_name, lyricist: "", composer: `${s.channel_name} (AI-assisted)`, label_owner: s.channel_name,
-    license_type: "own", proof_path: proofKey, monetization_allowed: true, required_credit: "", audio_path: audioKey, audio_duration: plan.seconds,
-    mood: plan.mood, status: "ready", source: "ai", genre: plan.genre, ai_prompt: plan.prompt, ai_model: "elevenlabs music_v1",
+    title, singer: s.channel_name, lyricist: "", composer: model.startsWith("nightwave-composer") ? s.channel_name : `${s.channel_name} (AI-assisted)`, label_owner: s.channel_name,
+    license_type: "own", proof_path: proofKey, monetization_allowed: true, required_credit: "", audio_path: audioKey, audio_duration: seconds,
+    mood: plan.mood, status: "ready", source: "ai", genre: plan.genre, ai_prompt: plan.prompt, ai_model: model,
     notes: "Generated automatically.",
   }).select().single();
   if (error) throw error;
@@ -256,7 +271,7 @@ export async function uploadApproved(videoId: string, jobId?: string) {
     let last = 0;
     const res = await uploadVideo({
       file: v.local_path, thumbnail: hasThumb ? thumbFile : undefined, title: v.title, description: v.description, tags: v.tags,
-      privacyStatus: s.privacy_status, categoryId: s.category_id, publishAt: v.publish_at, syntheticMedia: v.songs?.source === "ai",
+      privacyStatus: s.privacy_status, categoryId: s.category_id, publishAt: v.publish_at, syntheticMedia: v.songs?.source === "ai" && !String(v.songs?.ai_model ?? "").startsWith("nightwave-composer"),
       onProgress: (f) => { const p = Math.round(f * 100); if (p >= last + 10) { last = p; void log("debug", `Uploading "${v.title}" ${p}%`); } },
     });
     await db().from("videos").update({ status: "uploaded", youtube_video_id: res.id, youtube_url: res.url, uploaded_at: new Date().toISOString(), claim_status: "unknown" }).eq("id", videoId);

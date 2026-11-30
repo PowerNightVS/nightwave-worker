@@ -35,13 +35,22 @@ export default async function SettingsPage() {
         <section className="card space-y-4">
           <h2 className="card-title">What to upload</h2>
           <div className="grid gap-2 sm:grid-cols-2">
-            {[["ai_music", "Original AI music (new track composed every run)", "Needs an ElevenLabs key on the AI Keys page. No lyrics, no copyright problems — music video with visualizer."], ["library", "My song library", "Uses songs you added on the Song Library page (with or without lyrics)."]].map(([v, l, d]) => (
+            {[["ai_music", "Original music (a new track composed every run)", "No lyrics, no copyright problems: a music video with visualizer. Choose the engine below."], ["library", "My song library", "Uses songs you added on the Song Library page (with or without lyrics)."]].map(([v, l, d]) => (
               <label key={v} className="cursor-pointer rounded-xl border border-line p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10">
                 <input type="radio" name="content_mode" value={v} defaultChecked={(s?.content_mode ?? "ai_music") === v} className="mr-2 accent-[var(--color-primary)]" />{l}
                 <div className="mt-1 text-xs text-muted">{d}</div>
               </label>
             ))}
           </div>
+          <div><div className="label">Music engine</div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {[["builtin", "NightWave Composer (built-in, free)", "Writes and synthesises every track itself: real chord progressions, motif melodies, grooves and mixing. Unlimited, and 100% yours to monetize."], ["elevenlabs", "ElevenLabs Music", "Most realistic sound. Needs a paid ElevenLabs plan and key. Falls back to the built-in composer if it fails."]].map(([v, l, d]) => (
+                <label key={v} className="cursor-pointer rounded-xl border border-line p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10">
+                  <input type="radio" name="engine" value={v} defaultChecked={(s?.music_settings?.engine ?? "builtin") === v} className="mr-2 accent-[var(--color-primary)]" />{l}
+                  <div className="mt-1 text-xs text-muted">{d}</div>
+                </label>
+              ))}
+            </div></div>
           <div><div className="label">Music genres to rotate (a different one each run)</div><Checks name="genres" items={GENRES} selected={s?.music_settings?.genres ?? []} /></div>
           <div className="grid gap-4 sm:grid-cols-3">
             <div><label className="label">Track length from (seconds)</label><input type="number" name="min_seconds" min={60} max={300} defaultValue={s?.music_settings?.min_seconds ?? 150} className="input" /></div>
@@ -49,7 +58,7 @@ export default async function SettingsPage() {
             <label className="flex items-center gap-2 text-sm sm:mt-6"><input type="checkbox" name="vocals" defaultChecked={s?.music_settings?.vocals} /> Allow vocals (otherwise instrumental)</label>
           </div>
           <div><label className="label">Extra sound direction for every track (optional)</label><input name="prompt_extra" defaultValue={s?.music_settings?.prompt_extra ?? ""} className="input" placeholder="e.g. dreamy, otherworldly, huge euphoric drops" /></div>
-          <Callout tone="warn">YouTube only allows monetizing AI music that is varied and adds value — avoid near-identical uploads. ElevenLabs allows commercial use only on a <b>paid plan</b>.</Callout>
+          <Callout tone="info">Every track gets a fresh key, tempo, progression and melody, so uploads never repeat. The built-in composer covers lofi, ambient, synthwave, piano, cinematic and house; other genre names map to the closest style.</Callout>
         </section>
         <section className="card grid gap-5 sm:grid-cols-2">
           <div><label className="label">Export quality</label>

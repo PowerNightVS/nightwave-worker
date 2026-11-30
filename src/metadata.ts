@@ -96,7 +96,7 @@ export async function buildMetadata(s: SongMeta, mood: string) {
 }
 
 /** Metadata for original (AI-assisted) music tracks — honest about how the music was made. */
-export async function buildMusicMetadata(song: { title: string; genre?: string | null; ai_prompt?: string | null; source?: string; audio_duration?: number | null }, channel: string) {
+export async function buildMusicMetadata(song: { title: string; genre?: string | null; ai_prompt?: string | null; ai_model?: string | null; source?: string; audio_duration?: number | null }, channel: string) {
   const genre = (song.genre ?? "original music").replace(/\b\w/g, (c) => c.toUpperCase());
   const uses: Record<string, string> = { "Lofi Chill": "Study & Relax", "Ambient": "Sleep & Focus", "Piano Relax": "Relax & Sleep", "Deep House": "Night Drive",
     "Synthwave": "Retro Night Drive", "Epic Orchestral": "Epic Motivation", "Cinematic Electronic": "Focus & Dreams", "Future Bass": "Energy Boost" };
@@ -111,14 +111,15 @@ export async function buildMusicMetadata(song: { title: string; genre?: string |
   if (d?.intro && d.intro.length < 500) intro = d.intro.trim();
   if (Array.isArray(d?.tags)) extra = d!.tags.filter((x) => typeof x === "string").slice(0, 15);
   const ai = song.source === "ai";
+  const builtin = String(song.ai_model ?? "").startsWith("nightwave-composer");
   const description = clamp([
     intro, "",
     `🎵 Track: ${song.title}`,
     `🎹 Genre: ${genre}`,
     `🎧 Original music by ${channel}`,
-    ai ? `🤖 Created with AI assistance (ElevenLabs Music) and produced for ${channel}.` : "",
+    ai ? (builtin ? `🎛️ Composed and produced by ${channel}'s own generative music software.` : `🤖 Created with AI assistance (ElevenLabs Music) and produced for ${channel}.`) : "",
     "", "🔔 Subscribe for a new original track every day.", "",
-    [`#${genre.replace(/\s+/g, "")}`, "#OriginalMusic", "#AIMusic", "#Instrumental", "#ChillMusic", "#Music"].join(" "),
+    [`#${genre.replace(/\s+/g, "")}`, "#OriginalMusic", builtin ? "#GenerativeMusic" : "#AIMusic", "#Instrumental", "#ChillMusic", "#Music"].join(" "),
   ].filter((x) => x !== undefined).join("\n").replace(/\n{3,}/g, "\n\n"), 4900);
   const tags = fitTags([song.title, genre, `${genre} music`, "instrumental music", "original music", "relaxing music", "study music", "focus music", "chill music", "background music", ...extra]);
   return { title, description, tags, hook: "" };
