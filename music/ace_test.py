@@ -13,7 +13,9 @@ def rss_gb():
 OUT = os.path.abspath("../samples"); os.makedirs(OUT, exist_ok=True)
 SECONDS = int(os.environ.get("ACE_SECONDS", "120"))
 QUANT = os.environ.get("ACE_QUANT") or None
-TRACKS = [
+LM = os.environ.get("ACE_LM") or None  # e.g. "acestep-5Hz-lm-0.6B" to turn the planner on
+TAG = os.environ.get("ACE_TAG", "")
+TRACKS = json.loads(os.environ["ACE_TRACKS"]) if os.environ.get("ACE_TRACKS") else [
     ("lofi", 82, "lofi hip hop, mellow Rhodes electric piano chords, dusty boom bap drums, warm upright bass, soft vinyl crackle, rainy night, relaxing study beats, jazzy"),
     ("synthwave", 104, "synthwave, retro 80s analog synth lead melody, driving arpeggiated bass, gated reverb drums, lush warm pads, neon night drive, nostalgic, cinematic"),
     ("piano", 72, "emotional solo grand piano with soft string ensemble, cinematic, calm, slow, gentle reverb, peaceful night, heartfelt melody"),
@@ -25,13 +27,18 @@ msg, ok = dit.initialize_service(project_root=os.getcwd(), config_path="acestep-
 print(f"[load] ok={ok} in {time.time()-t0:.0f}s, peak RAM {rss_gb():.1f} GB · {msg[:300]}", flush=True)
 if not ok:
     sys.exit(1)
-llm = LLMHandler()  # not initialised: the planner LM is skipped
+llm = LLMHandler()
+if LM:
+    t1 = time.time()
+    lmsg, lok = llm.initialize(checkpoint_dir=os.path.join(os.getcwd(), "checkpoints"), lm_model_path=LM, backend="pt", device="cpu")
+    print(f"[planner] {LM} ok={lok} in {time.time()-t1:.0f}s, peak RAM {rss_gb():.1f} GB · {str(lmsg)[:200]}", flush=True)
+# else: the planner LM stays off
 
 results = []
 for i, (name, bpm, caption) in enumerate(TRACKS):
     save = os.path.abspath(f"out_{name}")
     params = GenerationParams(caption=caption, lyrics="[Instrumental]", instrumental=True, bpm=bpm, duration=SECONDS,
-                              thinking=False, use_cot_metas=False, use_cot_caption=False, use_cot_language=False, seed=1234 + i)
+                              thinking=bool(LM), use_cot_metas=bool(LM), use_cot_caption=False, use_cot_language=False, seed=1234 + i)
     config = GenerationConfig(batch_size=1, audio_format="wav")
     t1 = time.time()
     res = generate_music(dit, llm, params, config, save_dir=save)
@@ -39,9 +46,9 @@ for i, (name, bpm, caption) in enumerate(TRACKS):
     ok = bool(res.success and res.audios)
     if ok:
         src = res.audios[0]["path"]
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-b:a", "192k", os.path.join(OUT, f"{name}.mp3")], check=True)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-af", "highpass=f=30,loudnorm=I=-14:TP=-1.5:LRA=11", "-b:a", "192k", os.path.join(OUT, f"{TAG}{name}.mp3")], check=True)
     results.append({"name": name, "ok": ok, "seconds_audio": SECONDS, "seconds_to_make": round(took, 1), "peak_ram_gb": round(rss_gb(), 1),
                     "error": None if ok else str(res.error)[:500]})
     print(json.dumps(results[-1]), flush=True)
 json.dump({"load_seconds": round(time.time() - t0 - sum(r["seconds_to_make"] for r in results), 1), "quantization": QUANT, "tracks": results},
-          open(os.path.join(OUT, "timing.json"), "w"), indent=2)
+          open(os.path.join(OUT, f"timing{('-' + TAG.strip('-')) if TAG else ''}.json"), "w"), indent=2)

@@ -7,9 +7,6 @@ on:
       seconds:
         description: "Length of each test track (seconds)"
         default: "120"
-      quant:
-        description: "Optional weight compression (empty, int8_weight_only)"
-        default: ""
 
 permissions:
   contents: write
@@ -49,15 +46,30 @@ jobs:
           from huggingface_hub import snapshot_download
           snapshot_download(repo_id="ACE-Step/Ace-Step1.5", local_dir="ace/checkpoints",
                             allow_patterns=["acestep-v15-turbo/*", "vae/*", "Qwen3-Embedding-0.6B/*", "config.json"], max_workers=8)
+          snapshot_download(repo_id="ACE-Step/acestep-5Hz-lm-0.6B", local_dir="ace/checkpoints/acestep-5Hz-lm-0.6B", max_workers=8)
           PY
           du -sh ace/checkpoints/*
 
-      - name: Generate test tracks
+      - name: Lofi test A — music model only, detailed lofi prompts
         working-directory: ace
         env:
           ACE_SECONDS: ${{ github.event.inputs.seconds }}
-          ACE_QUANT: ${{ github.event.inputs.quant }}
-        run: python -u ../music/ace_test.py; df -h /; free -g
+          ACE_TAG: "A-"
+          ACE_TRACKS: >-
+            [["late-night-rhodes", 74, "lo-fi hip hop beat, chillhop, jazzy Rhodes electric piano with soft seventh and ninth chords, mellow and nostalgic, dusty swung boom bap drums, soft kick, crisp snare with vinyl texture, warm round bassline, tape hiss and gentle vinyl crackle, cozy late night study session, instrumental, no vocals"],
+             ["rainy-window", 78, "lofi hip hop, study beats, warm muted jazz guitar chords, soft felt piano melody, lazy swung drums, deep warm bass, light rain ambience, tape saturation, relaxing, calm, dreamy, bedroom producer vibe, instrumental"]]
+        run: python -u ../music/ace_test.py
+
+      - name: Lofi test B — with the 0.6B planner (music model compressed to fit memory)
+        working-directory: ace
+        env:
+          ACE_SECONDS: ${{ github.event.inputs.seconds }}
+          ACE_TAG: "B-"
+          ACE_LM: acestep-5Hz-lm-0.6B
+          ACE_QUANT: int8_weight_only
+          ACE_TRACKS: >-
+            [["late-night-rhodes", 74, "lo-fi hip hop beat, chillhop, jazzy Rhodes electric piano with soft seventh and ninth chords, mellow and nostalgic, dusty swung boom bap drums, soft kick, crisp snare with vinyl texture, warm round bassline, tape hiss and gentle vinyl crackle, cozy late night study session, instrumental, no vocals"]]
+        run: python -u ../music/ace_test.py || echo "planner test failed"
 
       - name: Publish samples to the "samples" branch
         if: always()
