@@ -1,0 +1,22 @@
+{
+  "load_seconds": 44.0,
+  "quantization": null,
+  "tracks": [
+    {
+      "name": "late-night-rhodes",
+      "ok": true,
+      "seconds_audio": 150,
+      "seconds_to_make": 998.0,
+      "peak_ram_gb": 13.8,
+      "error": null
+    },
+    {
+      "name": "rainy-window",
+      "ok": true,
+      "seconds_audio": 150,
+      "seconds_to_make": 992.5,
+      "peak_ram_gb": 14.0,
+      "error": null
+    }
+  ]
+}

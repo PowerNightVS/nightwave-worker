@@ -1,0 +1,14 @@
+{
+  "load_seconds": 69.6,
+  "quantization": "int8_weight_only",
+  "tracks": [
+    {
+      "name": "late-night-rhodes",
+      "ok": true,
+      "seconds_audio": 150,
+      "seconds_to_make": 1479.8,
+      "peak_ram_gb": 13.8,
+      "error": null
+    }
+  ]
+}
