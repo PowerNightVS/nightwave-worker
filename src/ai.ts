@@ -100,7 +100,7 @@ export async function generateImage(provider: string, key: KeyRow, model: string
   if (provider === "nvidia") {
     // build.nvidia.com hosted FLUX (free credits with an NVIDIA developer key), 16:9-ish 1344×768
     const j = await postJson(`https://ai.api.nvidia.com/v1/genai/${m}`, { Authorization: `Bearer ${key.api_key}`, Accept: "application/json" },
-      { prompt: prompt.slice(0, 2000), width: 1344, height: 768, steps: 4, seed: Math.floor(Math.random() * 2 ** 31) }, 180_000);
+      { prompt: prompt.slice(0, 2000), width: 1344, height: 768, steps: 4 }, 180_000);
     const b64 = j.artifacts?.[0]?.base64 ?? j.image;
     if (!b64) throw new Error(`NVIDIA returned no image: ${JSON.stringify(j).slice(0, 200)}`);
     return Buffer.from(b64, "base64");
