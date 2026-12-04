@@ -265,12 +265,23 @@ export async function testAiKey(provider: string): Promise<{ ok: boolean; messag
       if (!k.base_url) throw new Error("Token works, but the Account ID is missing — add it and save again.");
       text = `token ${j.result?.status ?? "active"}`;
     } else if (provider === "kaggle") {
-      if (!k.base_url) throw new Error("Add your Kaggle username and save again.");
-      const auth = k.api_key.startsWith("KGAT_") ? `Bearer ${k.api_key}` : `Basic ${Buffer.from(`${k.base_url.trim()}:${k.api_key}`).toString("base64")}`;
-      const r = await fetch("https://www.kaggle.com/api/v1/kernels/list?mine=true&pageSize=1", { signal: t, headers: { Authorization: auth } });
-      if (r.status === 401 || r.status === 403) throw new Error("Kaggle refused the key — check the username and token.");
-      if (!r.ok) throw new Error(`Kaggle answered ${r.status}`);
-      text = "Kaggle key works — new mixes will be animated on Kaggle's free GPU";
+      if (k.api_key.startsWith("KGAT_")) {
+        // new-style API token: ask Kaggle's API who it belongs to (same call the kaggle tool makes)
+        const r = await fetch("https://api.kaggle.com/v1/security.OAuthService/IntrospectToken", { method: "POST", signal: t,
+          headers: { Authorization: `Bearer ${k.api_key}`, "content-type": "application/json" }, body: JSON.stringify({ token: k.api_key }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.active) throw new Error(`Kaggle did not accept the token (${r.status}).`);
+        const user = j.username as string | undefined;
+        if (user && k.base_url && user.toLowerCase() !== k.base_url.trim().toLowerCase()) throw new Error(`The token belongs to "${user}" — put that in the username box and save.`);
+        text = `Kaggle key works (account ${user ?? k.base_url}) — new mixes will be animated on Kaggle's free GPU`;
+      } else {
+        if (!k.base_url) throw new Error("Add your Kaggle username and save again.");
+        const auth = `Basic ${Buffer.from(`${k.base_url.trim()}:${k.api_key}`).toString("base64")}`;
+        const r = await fetch(`https://www.kaggle.com/api/v1/kernels/list?user=${encodeURIComponent(k.base_url.trim())}&pageSize=1`, { signal: t, headers: { Authorization: auth } });
+        if (r.status === 401 || r.status === 403) throw new Error("Kaggle refused the key — check the username and key.");
+        if (!r.ok) throw new Error(`Kaggle answered ${r.status}`);
+        text = "Kaggle key works — new mixes will be animated on Kaggle's free GPU";
+      }
     } else if (provider === "gemini") {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${k.default_model || "gemini-2.5-flash"}:generateContent`, { method: "POST", signal: t, headers: { "x-goog-api-key": k.api_key, "content-type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
