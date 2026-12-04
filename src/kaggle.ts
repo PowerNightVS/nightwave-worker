@@ -51,11 +51,21 @@ export async function startAnimation(k: KeyRow, p: AnimParams, dir: string) {
     id, title: SLUG, code_file: "anim.py", language: "python", kernel_type: "script", is_private: true,
     enable_gpu: true, enable_internet: true, machine_shape: "NvidiaTeslaT4", dataset_sources: [], competition_sources: [], kernel_sources: [], model_sources: [],
   }, null, 1));
-  let out: string;
-  try { out = await kaggle(k, ["kernels", "push", "-p", kdir, "--accelerator", "NvidiaTeslaT4"]); }
-  catch (e: any) {
-    if (!/accelerator|unrecognized|invalid choice/i.test(String(e?.message))) throw e;
-    out = await kaggle(k, ["kernels", "push", "-p", kdir]);   // older CLI without --accelerator
+  const push = async () => {
+    try { return await kaggle(k, ["kernels", "push", "-p", kdir, "--accelerator", "NvidiaTeslaT4"]); }
+    catch (e: any) {
+      if (!/accelerator|unrecognized|invalid choice/i.test(String(e?.message))) throw e;
+      return await kaggle(k, ["kernels", "push", "-p", kdir]);   // older CLI without --accelerator
+    }
+  };
+  // Kaggle allows 2 GPU sessions at once; a just-finished one can still count for a few minutes.
+  const waitMin = Number(process.env.KAGGLE_BUSY_WAIT_MIN) || 12;
+  let out = "";
+  for (let i = 0; ; i++) {
+    out = await push().catch((e: any) => String(e?.message ?? e));
+    if (!/session count|maximum batch/i.test(out) || i >= waitMin) break;
+    console.log(`Kaggle GPU busy (2 sessions running), retrying in 1 min (${i + 1}/${waitMin})`);
+    await new Promise((r) => setTimeout(r, 60_000));
   }
   if (/error|failed/i.test(out) && !/successfully/i.test(out)) throw new Error(`Kaggle refused the script: ${out.slice(0, 400)}`);
   return id;
