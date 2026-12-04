@@ -32,8 +32,9 @@ async function runOnce() {
     if (error) throw error;
     if (!jobs?.length) break;
     state = "rendering";
-    await runJob(jobs[0]);
+    const r = await runJob(jobs[0]);
     await heartbeat();
+    if (r === "wait") break; // not enough music yet: try again next run
     await schedulerTick();
   }
   state = "idle";
@@ -91,9 +92,9 @@ async function main() {
       if (error) throw error;
       if (jobs && jobs.length) {
         state = "rendering";
-        await runJob(jobs[0]);
+        const r = await runJob(jobs[0]);
         state = "idle";
-        continue; // look for more work right away
+        if (r !== "wait") continue; // look for more work right away
       }
       state = "idle";
       await approvedTick();

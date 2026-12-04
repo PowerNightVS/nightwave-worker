@@ -162,8 +162,9 @@ export async function renderVideo(inp: RenderInput): Promise<{ introDuration: nu
 
 /** Small preview for the review page (fits Supabase's 50 MB free upload limit). */
 export async function makePreview(src: string, out: string, duration: number) {
-  const kbps = Math.max(350, Math.min(1400, Math.floor((40 * 8192) / Math.max(duration, 1)) - 96));
-  await ffmpeg(["-i", src, "-vf", "scale=-2:540", "-c:v", "libx264", "-preset", "veryfast", "-b:v", `${kbps}k`, "-maxrate", `${kbps}k`, "-bufsize", `${kbps * 2}k`,
+  const len = duration > 600 ? 180 : duration; // long mixes: preview the first 3 minutes
+  const kbps = Math.max(350, Math.min(1400, Math.floor((40 * 8192) / Math.max(len, 1)) - 96));
+  await ffmpeg(["-i", src, ...(len < duration ? ["-t", String(len)] : []), "-vf", "scale=-2:540", "-c:v", "libx264", "-preset", "veryfast", "-b:v", `${kbps}k`, "-maxrate", `${kbps}k`, "-bufsize", `${kbps * 2}k`,
     "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out]);
 }
 

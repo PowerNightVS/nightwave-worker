@@ -10,6 +10,7 @@ import { ensureDir, jobPath, makePreview, type Quality } from "./render.js";
 import { guessMood, type Mood, type StyleOptions } from "./style.js";
 import { nextRunAt } from "./time.js";
 import { uploadVideo, checkVideos } from "./youtube.js";
+import { CROSSFADE, mixDuration, mixMetadata, produceMix, releaseTracks, reserveMix, themeById, WaitForMusic, type MixManifest } from "./mix.js";
 
 type Job = { id: string; kind: "daily" | "test" | "rerender"; song_id: string | null; video_id: string | null; force_review: boolean; publish_at: string | null; attempts: number };
 
@@ -90,6 +91,50 @@ async function generateAiSong(s: any, jobId: string) {
   return song;
 }
 
+/** ACE-Step mode: take a full style's worth of tracks from the pool and register them as one long mix. */
+async function generateMix(s: any, job: Job) {
+  await setJob(job.id, { status: "choosing", progress: 3 });
+  const ms = { ...DEFAULT_MUSIC, ...(s.music_settings ?? {}) };
+  const { theme, tracks } = await reserveMix(Math.max(10, Math.min(180, Number(ms.mix_minutes) || 60)), job.kind === "test");
+  try {
+    const manifest: MixManifest = { kind: "mix", theme: theme.id, crossfade: CROSSFADE, tracks };
+    const { count } = await db().from("songs").select("id", { count: "exact", head: true }).eq("source", "ai").like("audio_path", `mixes/${theme.id}/%`);
+    const vol = (count ?? 0) + 1;
+    const title = `${theme.name}${vol > 1 ? ` Vol. ${vol}` : ""}`;
+    const id = crypto.randomUUID();
+    const audioKey = await upload("audio", `mixes/${theme.id}/${id}.mix.json`, Buffer.from(JSON.stringify(manifest, null, 2)), "application/json");
+    const record = {
+      generator: "ACE-Step 1.5 (open-source, MIT licence: commercial use allowed)", model: "acestep-v15-turbo", made_on: "GitHub Actions CPU runner",
+      created_at: new Date().toISOString(), title, style: theme.name, channel: s.channel_name,
+      tracks: tracks.map((t) => ({ title: t.title, seconds: t.seconds, bpm: t.bpm, key: t.keyscale, seed: t.seed, prompt: t.caption })),
+    };
+    const proofKey = await upload("proofs", `mixes/${id}.json`, Buffer.from(JSON.stringify(record, null, 2)), "application/json");
+    const { data: song, error } = await db().from("songs").insert({
+      title, singer: s.channel_name, lyricist: "", composer: `${s.channel_name} (AI-assisted)`, label_owner: s.channel_name,
+      license_type: "own", proof_path: proofKey, monetization_allowed: true, required_credit: "", audio_path: audioKey, audio_duration: Math.round(mixDuration(manifest)),
+      mood: theme.mood, status: "ready", source: "ai", genre: theme.tag, ai_prompt: theme.base, ai_model: `ACE-Step 1.5 turbo · ${tracks.length}-track mix`,
+      notes: `Long mix (${theme.name}), generated automatically.`,
+    }).select().single();
+    if (error) throw error;
+    await db().from("tracks").update({ status: "used", song_id: song.id }).in("id", tracks.map((t) => t.id));
+    await log("info", `New mix "${title}": ${tracks.length} tracks, ${Math.round(mixDuration(manifest) / 60)} min`);
+    return song;
+  } catch (e) {
+    await releaseTracks(tracks.map((t) => t.id));
+    throw e;
+  }
+}
+
+const isMix = (song: any) => String(song?.audio_path ?? "").endsWith(".mix.json");
+async function loadMix(song: any) {
+  const { data, error } = await db().storage.from("audio").download(song.audio_path);
+  if (error || !data) throw new Error(`Mix list for "${song.title}" is missing: ${error?.message}`);
+  const manifest = JSON.parse(await data.text()) as MixManifest;
+  const theme = await themeById(manifest.theme);
+  if (!theme) throw new Error(`Unknown mix style "${manifest.theme}"`);
+  return { manifest, theme };
+}
+
 async function checkLibraryHealth() {
   const s = await settings();
   if (s.content_mode === "ai_music") return 999; // new tracks are composed every day
@@ -116,9 +161,10 @@ async function detectMood(song: any): Promise<Mood> {
   return guessMood(song.lyrics);
 }
 
-export async function runJob(job: Job) {
+export async function runJob(job: Job): Promise<"done" | "wait"> {
   const s = await settings();
   const t0 = Date.now();
+  let mixSongId: string | null = null, videoMade = false;
   try {
     // ---------- 1. choose song ----------
     await setJob(job.id, { status: "choosing", progress: 5 });
@@ -132,7 +178,8 @@ export async function runJob(job: Job) {
       if (!song.proof_path) throw new Error(`"${song.title}" has no license proof uploaded.`);
       if (song.lyrics?.trim() && !hasLyrics(song)) throw new Error(`"${song.title}" has lyrics that are not synced/approved yet (or clear them for a music-only video).`);
     } else if (s.content_mode === "ai_music") {
-      song = await generateAiSong(s, job.id);
+      song = (s.music_settings?.engine === "ace-step") ? await generateMix(s, job) : await generateAiSong(s, job.id);
+      if (isMix(song)) mixSongId = song.id;
       await setJob(job.id, { song_id: song.id });
     } else {
       // don't pick a song that already has a video waiting for review / upload
@@ -144,7 +191,7 @@ export async function runJob(job: Job) {
         await setJob(job.id, { status: "skipped", error: "No approved songs left — schedule paused.", finished_at: new Date().toISOString() });
         await notify("library_empty", "Library is empty — schedule paused", "There are no approved, unused songs left. The daily schedule has been paused. Add songs, then press Start on the dashboard.", "/songs");
         await log("warn", "Library empty — schedule paused");
-        return;
+        return "done";
       }
       song = list[0];
       await setJob(job.id, { song_id: song.id });
@@ -153,6 +200,7 @@ export async function runJob(job: Job) {
 
     // ---------- 2. assets ----------
     const dir = await ensureDir(jobPath(job.id));
+    if (isMix(song)) { await runMixJob(job, s, song, dir, t0); videoMade = true; await checkLibraryHealth(); return "done"; }
     const audioPath = await download("audio", song.audio_path, path.join(dir, "audio" + path.extname(song.audio_path || ".mp3")));
     let introPath: string | undefined;
     if (s.intro_path) {
@@ -218,11 +266,68 @@ export async function runJob(job: Job) {
       await uploadApproved(video.id, job.id);
     }
     await checkLibraryHealth();
+    return "done";
   } catch (e: any) {
     const msg = e?.message ?? String(e);
+    if (e instanceof WaitForMusic) {
+      await setJob(job.id, { status: "queued", error: msg, started_at: null });
+      await log("info", msg);
+      await notifyOnce("music_wait", "Waiting for new music", `${msg} The video will be made automatically as soon as enough tracks are ready.`, 24, "/");
+      return "wait";
+    }
+    if (mixSongId && !videoMade) {
+      await db().from("tracks").update({ status: "ready", song_id: null }).eq("song_id", mixSongId);
+      await db().from("songs").update({ status: "archived" }).eq("id", mixSongId);
+    }
     await log("error", `Job ${job.id.slice(0, 8)} failed: ${msg}`, e?.qc ? { qc: e.qc } : { stack: e?.stack });
     await setJob(job.id, { status: "failed", error: msg, finished_at: new Date().toISOString() });
     await notify("video_failed", "Video failed", msg.slice(0, 900), "/videos");
+    return "done";
+  }
+}
+
+/** Render a long mix, store previews, then send it to review or upload. */
+async function runMixJob(job: Job, s: any, song: any, dir: string, t0: number) {
+  const { manifest, theme } = await loadMix(song);
+  const { data: recent } = await db().from("videos").select("style").order("created_at", { ascending: false }).limit(6);
+  const bgRoute = await routeFor("backgrounds");
+  const aiImage = bgRoute ? async (prompt: string) => generateImage(bgRoute.route.provider, bgRoute.key, bgRoute.route.model, prompt) : null;
+  const { data: libRows } = await db().from("backgrounds").select("id, path, mood, last_used_at").eq("enabled", true).in("mood", [theme.mood, "any"])
+    .order("last_used_at", { ascending: true, nullsFirst: true }).limit(5);
+  const libraryPhoto = libRows?.length ? async () => {
+    const row = libRows[Math.floor(Math.random() * libRows.length)];
+    const file = await download("media", row.path, path.join(dir, "library-bg" + path.extname(row.path)));
+    await db().from("backgrounds").update({ last_used_at: new Date().toISOString() }).eq("id", row.id);
+    return file;
+  } : null;
+  const meta = mixMetadata(manifest, theme, s.channel_name, song.title);
+  const result = await produceMix({
+    jobDir: dir, manifest, theme, quality: s.quality as Quality, styleOptions: s.style_options as StyleOptions,
+    recentStyles: (recent ?? []).map((r: any) => r.style), brand: { primary: s.brand_primary, accent: s.brand_accent, watermark: s.watermark_text },
+    channel: s.channel_name, aiImage, libraryPhoto, onStage: (stage, progress) => setJob(job.id, { status: stage, progress }), log: (m, d) => log("warn", m, d),
+  });
+  const { data: video, error: vErr } = await db().from("videos").insert({
+    song_id: song.id, job_id: job.id, title: meta.title, description: meta.description, tags: meta.tags,
+    local_path: result.outPath, quality: s.quality, style: result.style, duration: result.audioDuration,
+    qc_report: result.qc, status: "awaiting_review", publish_at: job.publish_at,
+  }).select().single();
+  if (vErr) throw vErr;
+  const previewFile = path.join(dir, "preview.mp4");
+  await makePreview(result.outPath, previewFile, result.audioDuration);
+  const previewKey = await upload("media", `previews/${video.id}.mp4`, previewFile, "video/mp4");
+  const thumbKey = await upload("media", `thumbnails/${video.id}.jpg`, result.thumbPath, "image/jpeg");
+  await db().from("videos").update({ preview_path: previewKey, thumbnail_path: thumbKey }).eq("id", video.id);
+  await setJob(job.id, { video_id: video.id });
+  if (job.kind === "rerender" && job.video_id) await db().from("videos").update({ status: "rejected", local_path: null }).eq("id", job.video_id);
+  await log("info", `Rendered mix "${song.title}" (${Math.round(result.audioDuration / 60)} min) in ${Math.round((Date.now() - t0) / 60000)} min`);
+  const reviewForced = s.review_until && new Date(s.review_until) > new Date();
+  if (job.force_review || s.review_mode === "review" || reviewForced) {
+    await setJob(job.id, { status: "awaiting_review", progress: 95 });
+    await notify("review", "New mix ready for review", `"${meta.title}" is waiting for your approval (the preview shows the first 3 minutes).`, "/videos");
+  } else {
+    await db().from("videos").update({ status: "approved" }).eq("id", video.id);
+    await setJob(job.id, { status: "uploading", progress: 95 });
+    await uploadApproved(video.id, job.id);
   }
 }
 
@@ -236,6 +341,16 @@ async function rebuildVideoFile(v: any, s: any): Promise<string> {
   await log("info", `Video file for "${v.title}" is missing on this worker (disk reset) — rebuilding it before upload`);
   await db().from("videos").update({ status: "uploading", error: null }).eq("id", v.id);
   const dir = await ensureDir(jobPath(v.job_id ?? v.id));
+  if (isMix(song)) {
+    const { manifest, theme } = await loadMix(song);
+    const r = await produceMix({
+      jobDir: dir, manifest, theme, quality: (v.quality ?? s.quality) as Quality, styleOptions: s.style_options as StyleOptions, recentStyles: [],
+      seed: typeof v.style?.seed === "number" ? v.style.seed : undefined, brand: { primary: s.brand_primary, accent: s.brand_accent, watermark: s.watermark_text },
+      channel: s.channel_name, aiImage: null, libraryPhoto: null, log: (m, d) => log("warn", m, d),
+    });
+    await db().from("videos").update({ local_path: r.outPath }).eq("id", v.id);
+    return r.outPath;
+  }
   const audioPath = await download("audio", song.audio_path, path.join(dir, "audio" + path.extname(song.audio_path || ".mp3")));
   let introPath: string | undefined;
   if (s.intro_path) {
@@ -276,6 +391,7 @@ export async function uploadApproved(videoId: string, jobId?: string) {
     });
     await db().from("videos").update({ status: "uploaded", youtube_video_id: res.id, youtube_url: res.url, uploaded_at: new Date().toISOString(), claim_status: "unknown" }).eq("id", videoId);
     await db().from("songs").update({ status: "uploaded", uploaded_at: new Date().toISOString() }).eq("id", v.song_id);
+    if (isMix(v.songs)) await freeMixStorage(v.song_id);
     const jid = jobId ?? v.job_id;
     if (jid) await setJob(jid, { status: "done", progress: 100, finished_at: new Date().toISOString() });
     await log("info", `Uploaded "${v.title}" → ${res.url}`);
@@ -344,6 +460,14 @@ export async function claimTick() {
   }
 }
 
+/** After a mix is on YouTube its separate tracks are no longer needed: free the storage (Supabase free plan = 1 GB). */
+async function freeMixStorage(songId: string) {
+  const { data } = await db().from("tracks").select("id, path").eq("song_id", songId);
+  const paths = (data ?? []).map((t: any) => t.path);
+  for (let i = 0; i < paths.length; i += 100) await db().storage.from("audio").remove(paths.slice(i, i + 100));
+  if (paths.length) await log("debug", `Freed storage: removed ${paths.length} track file(s) of an uploaded mix`);
+}
+
 /** Delete old local render folders of finished/rejected jobs (keeps the disk from filling up). */
 export async function cleanupTick() {
   const { data } = await db().from("videos").select("job_id, status, local_path, created_at").in("status", ["uploaded", "rejected"]).not("local_path", "is", null);
@@ -351,5 +475,12 @@ export async function cleanupTick() {
     if (Date.now() - new Date(v.created_at).getTime() < 2 * 24 * 3600_000) continue;
     if (v.job_id) await fs.rm(jobPath(v.job_id), { recursive: true, force: true });
     await db().from("videos").update({ local_path: null }).eq("job_id", v.job_id);
+  }
+  // review previews of videos that are already on YouTube (or rejected) are not needed after a few days
+  const old = new Date(Date.now() - 4 * 24 * 3600_000).toISOString();
+  const { data: done } = await db().from("videos").select("id, preview_path").in("status", ["uploaded", "rejected"]).not("preview_path", "is", null).lt("created_at", old).limit(50);
+  if (done?.length) {
+    await db().storage.from("media").remove(done.map((v: any) => v.preview_path));
+    await db().from("videos").update({ preview_path: null }).in("id", done.map((v: any) => v.id));
   }
 }

@@ -5,6 +5,7 @@ import { PageHeader, Callout } from "@/components/ui";
 import { SubmitButton } from "@/components/client";
 import { IntroUpload } from "./intro-upload";
 
+const MIX_THEMES = [["1am-study", "📚 1 A.M Study Session"], ["rainy-night", "🌧️ Rainy Night Lofi"], ["coffee-shop", "☕ Cozy Coffee Shop"], ["tokyo-night", "🌃 Tokyo Midnight Drive"], ["space-lofi", "🚀 Lofi in Space"], ["sunday-morning", "🌤️ Sunday Morning"], ["winter-cabin", "❄️ Winter Cabin"], ["ocean-sunset", "🌊 Ocean Sunset"], ["retro-synth", "🌆 Retro Night Synth"], ["zen-garden", "🍃 Zen Garden"], ["jazz-library", "🎷 Old Jazz Library"]];
 const GENRES = [["cinematic electronic", "Cinematic electronic"], ["lofi chill", "Lofi chill"], ["ambient", "Ambient"], ["synthwave", "Synthwave"], ["epic orchestral", "Epic orchestral"], ["deep house", "Deep house"], ["piano relax", "Relaxing piano"], ["future bass", "Future bass"]];
 const BGS = [["scene", "Landscape art (generated, unique every video)"], ["library", "My photo library"], ["ai_image", "AI scenery (needs image AI key)"], ["dreamy", "Dreamy soft light"]];
 const FONTS = [["Lyrics Yaldevi", "Yaldevi — modern"], ["Lyrics Abhaya", "Abhaya Libre — elegant"], ["Lyrics Sans Sinhala", "Noto Sans Sinhala"], ["Lyrics Gemunu", "Gemunu Libre — bold display"]];
@@ -43,15 +44,19 @@ export default async function SettingsPage() {
             ))}
           </div>
           <div><div className="label">Music engine</div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {[["builtin", "NightWave Composer (built-in, free)", "Writes and synthesises every track itself: real chord progressions, motif melodies, grooves and mixing. Unlimited, and 100% yours to monetize."], ["elevenlabs", "ElevenLabs Music", "Most realistic sound. Needs a paid ElevenLabs plan and key. Falls back to the built-in composer if it fails."]].map(([v, l, d]) => (
+            <div className="grid gap-2 sm:grid-cols-3">
+              {[["ace-step", "ACE-Step AI mixes (free, best sound)", "Real AI music made on your free GitHub runner every day, joined into long study-mix videos (lofi, jazz hop, chillsynth…). One style per mix, with a tracklist."], ["builtin", "NightWave Composer (built-in, free)", "Writes and synthesises every track itself: real chord progressions, motif melodies, grooves and mixing. Unlimited, and 100% yours to monetize."], ["elevenlabs", "ElevenLabs Music", "Most realistic sound. Needs a paid ElevenLabs plan and key. Falls back to the built-in composer if it fails."]].map(([v, l, d]) => (
                 <label key={v} className="cursor-pointer rounded-xl border border-line p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10">
                   <input type="radio" name="engine" value={v} defaultChecked={(s?.music_settings?.engine ?? "builtin") === v} className="mr-2 accent-[var(--color-primary)]" />{l}
                   <div className="mt-1 text-xs text-muted">{d}</div>
                 </label>
               ))}
             </div></div>
-          <div><div className="label">Music genres to rotate (a different one each run)</div><Checks name="genres" items={GENRES} selected={s?.music_settings?.genres ?? []} /></div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div><label className="label">Mix length (minutes, ACE-Step)</label><input type="number" name="mix_minutes" min={10} max={180} defaultValue={s?.music_settings?.mix_minutes ?? 60} className="input" /></div>
+          </div>
+          <div><div className="label">Mix styles to rotate (ACE-Step; none ticked = all)</div><Checks name="themes" items={MIX_THEMES} selected={s?.music_settings?.themes ?? []} /></div>
+          <div><div className="label">Music genres to rotate (built-in / ElevenLabs engines)</div><Checks name="genres" items={GENRES} selected={s?.music_settings?.genres ?? []} /></div>
           <div className="grid gap-4 sm:grid-cols-3">
             <div><label className="label">Track length from (seconds)</label><input type="number" name="min_seconds" min={60} max={300} defaultValue={s?.music_settings?.min_seconds ?? 150} className="input" /></div>
             <div><label className="label">to (seconds, max 300)</label><input type="number" name="max_seconds" min={60} max={300} defaultValue={s?.music_settings?.max_seconds ?? 210} className="input" /></div>

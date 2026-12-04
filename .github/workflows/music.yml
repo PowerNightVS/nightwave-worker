@@ -1,0 +1,66 @@
+# NightWave music factory: two free runners make original ACE-Step 1.5 tracks side by side
+# (about 16 tracks each per run) and store them in the Supabase track pool. The worker joins
+# tracks of one style into a long study-mix video. Stops early when two full mixes are waiting.
+name: NightWave music factory
+
+on:
+  schedule:
+    - cron: "17 19 * * *"   # once a day (19:17 UTC = 00:47 Sri Lanka)
+  workflow_dispatch: {}
+
+concurrency:
+  group: music-factory
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space (the model needs ~10 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup /usr/share/swift || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
+      - name: Get ACE-Step 1.5
+        run: git clone --depth 1 https://github.com/ACE-Step/ACE-Step-1.5 ace
+
+      - name: Install (CPU PyTorch)
+        run: |
+          pip install -q torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy "transformers>=4.51.0,<4.58.0" "diffusers>=0.37.0" scipy soundfile loguru einops "accelerate>=1.12.0" \
+            diskcache numba "vector-quantize-pytorch>=1.27.15" "torchao>=0.16.0,<0.17.0" toml modelscope typer-slim \
+            pytorch-wavelets pywavelets huggingface_hub peft matplotlib python-dotenv requests
+
+      - name: Download model
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download(repo_id="ACE-Step/Ace-Step1.5", local_dir="ace/checkpoints",
+                            allow_patterns=["acestep-v15-turbo/*", "vae/*", "Qwen3-Embedding-0.6B/*", "config.json"], max_workers=8)
+          PY
+
+      - name: Make tracks
+        working-directory: ace
+        env:
+          SHARD: ${{ matrix.shard }}
+          FACTORY_MINUTES: "320"
+          TRACK_SECONDS: "150"
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://oifxigwecmupiyfbbihd.supabase.co' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python -u ../music/factory.py
