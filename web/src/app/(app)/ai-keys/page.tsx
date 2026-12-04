@@ -11,6 +11,7 @@ const PROVIDERS = [
   { id: "nvidia", name: "NVIDIA NIM", text: true, image: false, model: "meta/llama-3.3-70b-instruct", url: "build.nvidia.com" },
   { id: "gemini", name: "Google Gemini", text: true, image: true, model: "gemini-2.5-flash", url: "aistudio.google.com/apikey" },
   { id: "cloudflare", name: "Cloudflare Workers AI (free images)", text: false, image: true, model: "@cf/black-forest-labs/flux-2-klein-4b", url: "dash.cloudflare.com → AI → Workers AI → Use REST API (token + Account ID)" },
+  { id: "kaggle", name: "Kaggle (free GPU: animated videos)", text: false, image: false, model: "", url: "kaggle.com → Settings → API → Create New Token (verify your phone number first)" },
   { id: "elevenlabs", name: "ElevenLabs (music)", text: false, image: false, model: "music_v1", url: "elevenlabs.io → Developers → API keys" },
   { id: "custom", name: "Other (OpenAI-compatible)", text: true, image: true, model: "", url: "any /v1/chat/completions API" },
 ];
@@ -41,11 +42,12 @@ export default async function AiKeysPage() {
               <input type="hidden" name="provider" value={p.id} />
               <div className="flex items-center justify-between">
                 <div><div className="font-semibold">{p.name}</div><div className="text-xs text-muted">Get a key: {p.url}</div></div>
-                <div className="flex gap-1">{p.id === "elevenlabs" && <Badge tone="info">music</Badge>}{p.text && <Badge tone="info">text</Badge>}{p.image && <Badge tone="info">image</Badge>}{k ? <Badge tone="ok">saved ····{k.api_key.slice(-4)}</Badge> : <Badge>not set</Badge>}</div>
+                <div className="flex gap-1">{p.id === "elevenlabs" && <Badge tone="info">music</Badge>}{p.id === "kaggle" && <Badge tone="info">video</Badge>}{p.text && <Badge tone="info">text</Badge>}{p.image && <Badge tone="info">image</Badge>}{k ? <Badge tone="ok">saved ····{k.api_key.slice(-4)}</Badge> : <Badge>not set</Badge>}</div>
               </div>
               <input name="api_key" type="password" autoComplete="off" className="input" placeholder={k ? "Leave empty to keep the current key" : "Paste API key"} />
               <div className="grid gap-2 sm:grid-cols-2">
-                <input name="default_model" className="input" placeholder={`Model (default ${p.model || "required"})`} defaultValue={k?.default_model ?? ""} />
+                {p.id !== "kaggle" && <input name="default_model" className="input" placeholder={`Model (default ${p.model || "required"})`} defaultValue={k?.default_model ?? ""} />}
+                {p.id === "kaggle" && <input name="base_url" className="input" placeholder="Your Kaggle username" defaultValue={k?.base_url ?? ""} />}
                 {p.id === "custom" && <input name="base_url" className="input" placeholder="Base URL e.g. https://api.example.com/v1" defaultValue={k?.base_url ?? ""} />}
                 {p.id === "cloudflare" && <input name="base_url" className="input" placeholder="Account ID (32 characters)" defaultValue={k?.base_url ?? ""} />}
               </div>

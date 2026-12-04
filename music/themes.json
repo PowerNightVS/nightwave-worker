@@ -71,7 +71,8 @@
       "fx": [
         "dust",
         "stars"
-      ]
+      ],
+      "motion": "the student slowly writes and turns a page, steam gently rises from the mug, the desk lamp glows softly, city lights twinkle outside the window"
     },
     {
       "id": "rainy-night",
@@ -140,7 +141,8 @@
       "fx": [
         "rain",
         "dust"
-      ]
+      ],
+      "motion": "rain drops run slowly down the window glass, the cat breathes gently while sleeping, blurred city lights shimmer, the plant leaves sway a little"
     },
     {
       "id": "coffee-shop",
@@ -208,7 +210,8 @@
       "art": "cozy anime-style lofi illustration of a small corner coffee shop in the morning, warm sunlight through the window, latte with latte art on a wooden table, plants, chalkboard menu, warm brown and cream palette, inviting",
       "fx": [
         "dust"
-      ]
+      ],
+      "motion": "steam curls up from the latte, sunlight flickers softly through the window, plant leaves sway gently, dust floats in the light"
     },
     {
       "id": "tokyo-night",
@@ -276,7 +279,8 @@
       "art": "anime-style lofi illustration of a quiet Tokyo street at midnight after rain, neon signs reflecting on wet asphalt, vending machine glow, a car parked, pink and cyan neon palette, cinematic, detailed",
       "fx": [
         "rain"
-      ]
+      ],
+      "motion": "rain falls softly, neon signs flicker and reflect on the wet street, light ripples in the puddles, the vending machine glows"
     },
     {
       "id": "space-lofi",
@@ -345,7 +349,8 @@
       "fx": [
         "stars",
         "dust"
-      ]
+      ],
+      "motion": "the nebula slowly swirls and glows, stars twinkle, the astronaut's head nods gently to the music, the planet rings shimmer"
     },
     {
       "id": "sunday-morning",
@@ -413,7 +418,8 @@
       "art": "bright cozy anime-style lofi illustration of a sunny bedroom on a Sunday morning, sunlight streaming through curtains, plants, record player, pastel yellow and pink palette, fresh, happy",
       "fx": [
         "dust"
-      ]
+      ],
+      "motion": "curtains sway gently in a soft breeze, sunlight shimmers, the record slowly spins on the player, plant leaves move slightly"
     },
     {
       "id": "winter-cabin",
@@ -482,7 +488,8 @@
       "fx": [
         "snow",
         "embers"
-      ]
+      ],
+      "motion": "the fire crackles and flickers in the fireplace, snow falls outside the window, steam rises from the cocoa, warm light dances on the walls"
     },
     {
       "id": "ocean-sunset",
@@ -550,7 +557,8 @@
       "art": "anime-style lofi illustration of a quiet beach at sunset, gentle waves, palm trees, a small surf shack with fairy lights, golden orange and pink sky, warm and dreamy",
       "fx": [
         "dust"
-      ]
+      ],
+      "motion": "gentle waves roll onto the beach, palm leaves sway in the breeze, fairy lights twinkle on the shack, clouds drift slowly"
     },
     {
       "id": "retro-synth",
@@ -618,7 +626,8 @@
       "art": "retro 80s synthwave illustration, a car driving on a neon grid highway toward a giant striped sunset, palm silhouettes, purple and magenta palette, glowing, cinematic",
       "fx": [
         "stars"
-      ]
+      ],
+      "motion": "the car drives forward on the neon grid, the grid lines scroll toward the camera, the striped sun glows and pulses, palm silhouettes pass by"
     },
     {
       "id": "zen-garden",
@@ -687,7 +696,8 @@
       "fx": [
         "petals",
         "dust"
-      ]
+      ],
+      "motion": "koi fish swim slowly in the pond, ripples spread on the water, bamboo sways gently, mist drifts across the mountains"
     },
     {
       "id": "jazz-library",
@@ -755,7 +765,8 @@
       "art": "cozy illustration of an old library at night with tall wooden bookshelves, a leather armchair, a record player playing vinyl, a saxophone on a stand, warm amber lamp light, smoky noir mood",
       "fx": [
         "dust"
-      ]
+      ],
+      "motion": "the vinyl record spins slowly, smoke curls in the lamp light, the lamp flickers softly, dust floats through the warm light"
     }
   ]
 }

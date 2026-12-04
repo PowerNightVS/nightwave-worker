@@ -15,6 +15,6 @@ const m: MixManifest = { kind: "mix", theme: theme.id, crossfade: 4, tracks: fil
 await fs.mkdir(out, { recursive: true });
 const t0 = Date.now();
 const r = await produceMix({ jobDir: out, manifest: m, theme, quality: "1080p", styleOptions: { backgrounds: ["scene"] } as any, recentStyles: [],
-  brand: { primary: "#7c5cff", accent: "#22d3ee", watermark: "" }, channel: "NightWave", aiImage, getFile: (tr) => fs.readFile(tr.path) });
+  brand: { primary: "#7c5cff", accent: "#22d3ee", watermark: "" }, channel: "NightWave", aiImage, art: process.env.TEST_ART, anim: process.env.TEST_ANIM, getFile: (tr) => fs.readFile(tr.path) });
 console.log(JSON.stringify({ seconds: (Date.now() - t0) / 1000, out: r.outPath, D: r.audioDuration, qc: r.qc.ok }));
 console.log(mixMetadata(m, theme, "NightWave", theme.name).description);

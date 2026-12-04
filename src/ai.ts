@@ -6,7 +6,7 @@ import { db, log } from "./db.js";
 
 export type Task = "titles" | "descriptions" | "backgrounds" | "thumbnails";
 export interface Route { provider: string; model?: string }
-interface KeyRow { provider: string; api_key: string; base_url: string | null; default_model: string | null }
+export interface KeyRow { provider: string; api_key: string; base_url: string | null; default_model: string | null }
 
 export const DEFAULT_MODELS: Record<string, { text?: string; image?: string }> = {
   anthropic: { text: "claude-sonnet-5-5" },
@@ -18,7 +18,7 @@ export const DEFAULT_MODELS: Record<string, { text?: string; image?: string }> =
 };
 
 let keyCache: { at: number; rows: KeyRow[] } | null = null;
-async function keys(): Promise<KeyRow[]> {
+export async function keys(): Promise<KeyRow[]> {
   if (keyCache && Date.now() - keyCache.at < 60_000) return keyCache.rows;
   const { data } = await db().from("ai_keys").select("provider, api_key, base_url, default_model");
   keyCache = { at: Date.now(), rows: (data ?? []) as KeyRow[] };

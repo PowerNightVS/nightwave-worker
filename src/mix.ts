@@ -21,7 +21,7 @@ export const CROSSFADE = 4; // seconds of overlap between tracks
 export interface Theme {
   id: string; name: string; emoji: string; tag: string; uses: string; mood: Mood;
   bpm: [number, number]; base: string; leads: string[]; textures: string[]; keys: string[]; words: string[];
-  accent?: string; accent2?: string; art?: string; fx?: Fx[];
+  accent?: string; accent2?: string; art?: string; fx?: Fx[]; motion?: string;
 }
 let _themes: Theme[] | null = null;
 export async function themes(): Promise<Theme[]> {
@@ -35,6 +35,8 @@ export interface MixManifest { kind: "mix"; theme: string; crossfade: number; tr
 
 /** Thrown when the pool does not have enough music yet; the job stays queued and is retried next run. */
 export class WaitForMusic extends Error {}
+/** the mix is waiting for its picture to be animated on Kaggle; the job is retried on the next run */
+export class WaitForAnimation extends Error {}
 
 function shuffle<T>(a: T[]) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -166,6 +168,8 @@ export interface MixProduceInput {
   jobDir: string; manifest: MixManifest; theme: Theme; quality: Quality; styleOptions: StyleOptions;
   recentStyles: Partial<VideoStyle>[]; brand: { primary: string; accent: string; watermark: string }; channel: string;
   aiImage?: ((prompt: string) => Promise<Buffer | null>) | null; libraryPhoto?: (() => Promise<string | null>) | null;
+  /** a ready-made picture (skips the image AI) and its image-to-video clip, if one was made */
+  art?: string; anim?: string;
   seed?: number; /** song title, e.g. "Rainy Night Lofi Vol. 2" (shown as VOL 2 on the thumbnail) */ title?: string; onStage?: (stage: "background" | "rendering" | "checking", progress: number) => Promise<void> | void;
   log?: (msg: string, data?: unknown) => Promise<void> | void;
   /** tests only: read track bytes from somewhere other than Supabase storage */
@@ -199,7 +203,10 @@ export async function produceMix(inp: MixProduceInput) {
   let style = chooseStyle(inp.theme.mood, inp.styleOptions, inp.recentStyles, { ai: !!inp.aiImage, library: !!inp.libraryPhoto }, inp.seed);
   // ---- picture: one AI illustration for the whole video, else library photo / generated scene ----
   const photos: string[] = [];
-  if (inp.aiImage) {
+  if (inp.art) {
+    style = { ...style, background: "ai_image" };
+    photos.push(inp.art);
+  } else if (inp.aiImage) {
     style = { ...style, background: "ai_image" };
     // one illustration for the whole video (Lofi Girl style); MIX_SCENES lets you go back to several scenes
     const want = Math.max(1, Math.min(4, Number(process.env.MIX_SCENES) || 1));
@@ -225,7 +232,30 @@ export async function produceMix(inp: MixProduceInput) {
   const label = path.join(inp.jobDir, "label.ass");
   await fs.writeFile(label, labelAss(W, H, L, style, inp.theme.name, `${inp.theme.tag} · ${inp.channel}`));
   const loops: string[] = [];
-  for (let i = 0; i < bgs.length; i++) {
+  if (inp.anim) {
+    // ---- animated picture (image-to-video): make the clip a seamless short loop, repeat it for L seconds ----
+    const T = (await probe(inp.anim)).duration;
+    const c = Math.min(1, T / 4), lp = T - c;
+    // short-loop length in frames must divide the 120 s loop exactly (3600 frames at 30 fps)
+    const divisors = Array.from({ length: 3600 }, (_, i) => i + 1).filter((n) => 3600 % n === 0);
+    const n = divisors.reduce((best, d) => Math.abs(L / d - lp) < Math.abs(L / best - lp) ? d : best, 1);
+    const frames = 3600 / n, factor = (L / n) / lp;
+    const short = path.join(inp.jobDir, "anim-loop.mp4");
+    await ffmpeg(["-i", inp.anim, "-filter_complex",
+      `[0:v]setpts=PTS-STARTPTS,split[a][b];[a]trim=start=${c.toFixed(3)},setpts=PTS-STARTPTS[p1];[b]trim=end=${c.toFixed(3)},setpts=PTS-STARTPTS[p2];` +
+      `[p1][p2]xfade=transition=fade:duration=${c.toFixed(3)}:offset=${(lp - c).toFixed(3)},setpts=${factor.toFixed(5)}*PTS,fps=30,` +
+      `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},unsharp=5:5:0.6,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${frames},format=yuv420p[v]`,
+      "-map", "[v]", ...X264, short]);
+    const fxFile = path.join(inp.jobDir, "fx-0.ass");
+    const soft = (inp.theme.fx ?? ["dust"]).filter((f) => f === "dust" || f === "stars");   // the clip already has the weather
+    await fs.writeFile(fxFile, fxAss(soft.length ? soft : ["dust"], W, H, L, inp.theme.accent ?? "#FFD9A0", style.seed ?? 1));
+    const loop = path.join(inp.jobDir, "loop-0.mp4");
+    await ffmpeg(["-stream_loop", "-1", "-i", short, "-t", String(L), "-vf",
+      `vignette=angle=PI/5,ass='${fpath(fxFile)}':fontsdir='${fpath(config.fontsDir)}',ass='${fpath(label)}':fontsdir='${fpath(config.fontsDir)}',format=yuv420p`,
+      ...X264, loop], undefined, 3600_000);
+    loops.push(loop);
+  }
+  for (let i = 0; i < (inp.anim ? 0 : bgs.length); i++) {
     const fxFile = path.join(inp.jobDir, `fx-${i}.ass`);
     await fs.writeFile(fxFile, fxAss(inp.theme.fx ?? ["dust"], W, H, L, inp.theme.accent ?? "#FFD9A0", (style.seed ?? 1) + i * 101));
     const loop = path.join(inp.jobDir, `loop-${i}.mp4`);

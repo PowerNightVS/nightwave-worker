@@ -220,7 +220,7 @@ export async function setIntro(path: string | null) {
 }
 
 // ---------------- AI keys (service role — never sent to the browser) ----------------
-const PROVIDERS = ["anthropic", "openrouter", "nvidia", "gemini", "cloudflare", "elevenlabs", "custom"];
+const PROVIDERS = ["anthropic", "openrouter", "nvidia", "gemini", "cloudflare", "kaggle", "elevenlabs", "custom"];
 
 export async function saveAiKey(f: FormData) {
   await requireOwner();
@@ -264,6 +264,13 @@ export async function testAiKey(provider: string): Promise<{ ok: boolean; messag
       const j = await r.json(); if (!r.ok || !j.success) throw new Error(j.errors?.[0]?.message ?? r.statusText);
       if (!k.base_url) throw new Error("Token works, but the Account ID is missing — add it and save again.");
       text = `token ${j.result?.status ?? "active"}`;
+    } else if (provider === "kaggle") {
+      if (!k.base_url) throw new Error("Add your Kaggle username and save again.");
+      const auth = k.api_key.startsWith("KGAT_") ? `Bearer ${k.api_key}` : `Basic ${Buffer.from(`${k.base_url.trim()}:${k.api_key}`).toString("base64")}`;
+      const r = await fetch("https://www.kaggle.com/api/v1/kernels/list?mine=true&pageSize=1", { signal: t, headers: { Authorization: auth } });
+      if (r.status === 401 || r.status === 403) throw new Error("Kaggle refused the key — check the username and token.");
+      if (!r.ok) throw new Error(`Kaggle answered ${r.status}`);
+      text = "Kaggle key works — new mixes will be animated on Kaggle's free GPU";
     } else if (provider === "gemini") {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${k.default_model || "gemini-2.5-flash"}:generateContent`, { method: "POST", signal: t, headers: { "x-goog-api-key": k.api_key, "content-type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });

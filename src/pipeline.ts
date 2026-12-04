@@ -12,7 +12,8 @@ import { guessMood, type Mood, type StyleOptions } from "./style.js";
 import { nextRunAt } from "./time.js";
 import { uploadVideo, checkVideos } from "./youtube.js";
 import { addToStylePlaylist } from "./channel.js";
-import { CROSSFADE, mixDuration, mixMetadata, produceMix, releaseTracks, reserveMix, themeById, WaitForMusic, type MixManifest } from "./mix.js";
+import { artPrompt, CROSSFADE, mixDuration, mixMetadata, produceMix, releaseTracks, reserveMix, themeById, WaitForAnimation, WaitForMusic, type MixManifest, type Theme } from "./mix.js";
+import { animationStatus, fetchAnimation, kaggleKey, startAnimation } from "./kaggle.js";
 
 type Job = { id: string; kind: "daily" | "test" | "rerender"; song_id: string | null; video_id: string | null; force_review: boolean; publish_at: string | null; attempts: number };
 
@@ -271,6 +272,11 @@ export async function runJob(job: Job): Promise<"done" | "wait"> {
     return "done";
   } catch (e: any) {
     const msg = e?.message ?? String(e);
+    if (e instanceof WaitForAnimation) {
+      await setJob(job.id, { status: "queued", error: msg, started_at: null });
+      await log("info", msg);
+      return "wait";
+    }
     if (e instanceof WaitForMusic) {
       await setJob(job.id, { status: "queued", error: msg, started_at: null });
       await log("info", msg);
@@ -286,6 +292,67 @@ export async function runJob(job: Job): Promise<"done" | "wait"> {
     await notify("video_failed", "Video failed", msg.slice(0, 900), "/videos");
     return "done";
   }
+}
+
+const ANIM_NEGATIVE = "camera movement, zoom, pan, shaky, fast motion, flicker, distorted, deformed, blurry, low quality, text, watermark, logo, scene change, morphing";
+const ANIM_MAX_MS = 4 * 3600_000;
+
+/**
+ * Image-to-video for a mix (Lofi Girl style: one picture that comes alive). First call: make the picture,
+ * start the Kaggle job and ask to be retried (WaitForAnimation). Later calls: check Kaggle; when finished,
+ * keep the clip in storage. Any failure falls back to the still picture, so the video is always made.
+ */
+async function prepareAnimation(song: any, theme: Theme, aiImage: (p: string) => Promise<Buffer>, dir: string): Promise<{ art?: string; clip?: string }> {
+  const k = await kaggleKey();
+  const a = song.anim as any;
+  if (!k && !a) return {};
+  const save = async (anim: any) => { song.anim = anim; await db().from("songs").update({ anim }).eq("id", song.id); };
+  const artFile = path.join(dir, "anim-art.jpg");
+
+  if (!a) {
+    const bytes = await aiImage(artPrompt(theme, 0));
+    await fs.writeFile(artFile, bytes);
+    const artKey = await upload("media", `anim/${song.id}.jpg`, artFile, "image/jpeg");
+    try {
+      const { data: signed, error } = await db().storage.from("media").createSignedUrl(artKey, 12 * 3600);
+      if (error || !signed) throw new Error(`could not share the picture with Kaggle: ${error?.message}`);
+      const prompt = `${theme.art}. ${theme.motion ?? "gentle, subtle movement"}. Static camera, no camera movement, slow calm looping motion, cozy lofi anime animation, high quality, detailed`;
+      const kernel = await startAnimation(k!, { image_url: signed.signedUrl, prompt, negative: ANIM_NEGATIVE, width: 1280, height: 704, frames: 81, steps: 30, fps: 24 }, dir);
+      await save({ status: "running", kernel, art_path: artKey, started_at: new Date().toISOString() });
+    } catch (e: any) {
+      await save({ status: "failed", art_path: artKey, error: String(e?.message ?? e).slice(0, 800) });
+      await log("warn", "Could not start the animation on Kaggle — using the still picture", { error: String(e?.message ?? e).slice(0, 500) });
+      return { art: artFile };
+    }
+    throw new WaitForAnimation(`Animating the ${theme.name} picture on a free Kaggle GPU (usually 20–60 min) — the mix will be rendered on a later run.`);
+  }
+
+  const art = a.art_path ? await download("media", a.art_path, artFile).catch(() => undefined) : undefined;
+  if (a.status === "running") {
+    if (!k) { await save({ ...a, status: "failed", error: "Kaggle key removed" }); return { art }; }
+    const age = Date.now() - Date.parse(a.started_at);
+    const st = await animationStatus(k, a.kernel).catch((e) => ({ state: "running" as const, raw: String(e?.message ?? e) }));
+    if (st.state === "running" && age < ANIM_MAX_MS) throw new WaitForAnimation(`Still animating the ${theme.name} picture on Kaggle (${Math.round(age / 60000)} min so far).`);
+    if (st.state === "running") { await save({ ...a, status: "failed", error: "took longer than 4 hours" }); await log("warn", "Kaggle animation took over 4 h — using the still picture"); return { art }; }
+    try {
+      const { clip, info } = await fetchAnimation(k, a.kernel, dir);
+      const clipKey = await upload("media", `anim/${song.id}.mp4`, clip, "video/mp4");
+      await save({ ...a, status: "done", clip_path: clipKey, seconds: info.seconds, gpu: info.gpu });
+      await log("info", `Animated the ${theme.name} picture on Kaggle (${info.gpu}, ${Math.round((info.seconds ?? 0) / 60)} min)`);
+      return { art, clip };
+    } catch (e: any) {
+      const msg = String(e?.message ?? e).slice(0, 900);
+      await save({ ...a, status: "failed", error: msg });
+      await log("warn", "Kaggle animation failed — using the still picture", { error: msg });
+      await notifyOnce("anim_failed", "Animation failed — video made with the still picture", msg.slice(0, 600), 24, "/logs");
+      return { art };
+    }
+  }
+  if (a.status === "done" && a.clip_path) {
+    const clip = await download("media", a.clip_path, path.join(dir, "anim-clip.mp4")).catch(() => undefined);
+    return { art, clip };
+  }
+  return { art };
 }
 
 /** Render a long mix, store previews, then send it to review or upload. */
@@ -330,11 +397,13 @@ async function runMixJob(job: Job, s: any, song: any, dir: string, t0: number) {
     await db().from("backgrounds").update({ last_used_at: new Date().toISOString() }).eq("id", row.id);
     return file;
   } : null;
+  const anim = await prepareAnimation(song, theme, aiImage, dir);
   const meta = mixMetadata(manifest, theme, s.channel_name, song.title);
   const result = await produceMix({
     jobDir: dir, manifest, theme, quality: s.quality as Quality, styleOptions: s.style_options as StyleOptions,
     recentStyles: (recent ?? []).map((r: any) => r.style), brand: { primary: s.brand_primary, accent: s.brand_accent, watermark: s.watermark_text },
-    channel: s.channel_name, title: song.title, aiImage, libraryPhoto, onStage: (stage, progress) => setJob(job.id, { status: stage, progress }), log: (m, d) => log("warn", m, d),
+    channel: s.channel_name, title: song.title, aiImage, libraryPhoto, art: anim.art, anim: anim.clip,
+    onStage: (stage, progress) => setJob(job.id, { status: stage, progress }), log: (m, d) => log("warn", m, d),
   });
   const { data: video, error: vErr } = await db().from("videos").insert({
     song_id: song.id, job_id: job.id, title: meta.title, description: meta.description, tags: meta.tags,
@@ -377,6 +446,8 @@ async function rebuildVideoFile(v: any, s: any): Promise<string> {
       jobDir: dir, manifest, theme, quality: (v.quality ?? s.quality) as Quality, styleOptions: s.style_options as StyleOptions, recentStyles: [],
       seed: typeof v.style?.seed === "number" ? v.style.seed : undefined, brand: { primary: s.brand_primary, accent: s.brand_accent, watermark: s.watermark_text },
       channel: s.channel_name, title: song.title, aiImage: null, libraryPhoto: null, log: (m, d) => log("warn", m, d),
+      art: song.anim?.art_path ? await download("media", song.anim.art_path, path.join(dir, "anim-art.jpg")).catch(() => undefined) : undefined,
+      anim: song.anim?.clip_path ? await download("media", song.anim.clip_path, path.join(dir, "anim-clip.mp4")).catch(() => undefined) : undefined,
     });
     await db().from("videos").update({ local_path: r.outPath }).eq("id", v.id);
     return r.outPath;
@@ -500,6 +571,7 @@ async function freeMixStorage(songId: string) {
   const paths = (data ?? []).map((t: any) => t.path);
   for (let i = 0; i < paths.length; i += 100) await db().storage.from("audio").remove(paths.slice(i, i + 100));
   if (paths.length) await log("debug", `Freed storage: removed ${paths.length} track file(s) of an uploaded mix`);
+  await db().storage.from("media").remove([`anim/${songId}.jpg`, `anim/${songId}.mp4`]).catch(() => {});
 }
 
 /** Delete old local render folders of finished/rejected jobs (keeps the disk from filling up). */

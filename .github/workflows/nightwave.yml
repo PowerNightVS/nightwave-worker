@@ -34,6 +34,8 @@ jobs:
           ffmpeg -hide_banner -filters | grep -q " ass " && echo "libass OK"
 
       - run: npm ci --omit=dev
+      - name: Kaggle command-line tool (image-to-video on a free GPU)
+        run: pip install -q "kaggle>=1.7"
 
       - name: Run worker (one pass)
         env:
