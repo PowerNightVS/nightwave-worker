@@ -179,7 +179,6 @@ const VARIANTS = ["", ", a different view of the same place, closer and more int
 export const artPrompt = (t: Theme, variant = 0) =>
   `${t.art}${VARIANTS[variant % VARIANTS.length]}, wide cinematic 16:9 composition, main subject on the right side, calm open space on the left, masterpiece, highly detailed, beautiful soft lighting, studio ghibli inspired colours, no text, no letters, no watermark, no logo`;
 
-const SCENE_SECONDS = Number(process.env.MIX_SCENE_SECONDS) || 900;   // one illustration per ~15 minutes
 const L = 120;               // seamless loop length (s)
 const XF = 4;                // crossfade between scenes (s, a multiple of the 2 s keyframe interval)
 const X264 = ["-c:v", "libx264", "-preset", "medium", "-crf", "22", "-tune", "film", "-pix_fmt", "yuv420p", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-r", "30", "-an"];
@@ -198,11 +197,12 @@ export async function produceMix(inp: MixProduceInput) {
   const D = (await probe(audio)).duration;
 
   let style = chooseStyle(inp.theme.mood, inp.styleOptions, inp.recentStyles, { ai: !!inp.aiImage, library: !!inp.libraryPhoto }, inp.seed);
-  // ---- pictures: several AI illustrations of the same mood (one per ~15 min), else library photo / generated scene ----
+  // ---- picture: one AI illustration for the whole video, else library photo / generated scene ----
   const photos: string[] = [];
   if (inp.aiImage) {
     style = { ...style, background: "ai_image" };
-    const want = Math.max(1, Math.min(4, Math.round(D / SCENE_SECONDS)));
+    // one illustration for the whole video (Lofi Girl style); MIX_SCENES lets you go back to several scenes
+    const want = Math.max(1, Math.min(4, Number(process.env.MIX_SCENES) || 1));
     for (let i = 0; i < want; i++) {
       try {
         const bytes = await inp.aiImage(inp.theme.art ? artPrompt(inp.theme, i) : `${imagePrompt(style)}, cozy ${inp.theme.name.toLowerCase()} atmosphere, lofi aesthetic`);
