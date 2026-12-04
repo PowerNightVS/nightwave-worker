@@ -129,8 +129,10 @@ export async function generateImage(provider: string, key: KeyRow, model: string
     // Workers AI free tier (10k neurons/day). base_url holds the Cloudflare account ID.
     const account = (key.base_url ?? "").trim();
     if (!account) throw new Error("Cloudflare needs your Account ID (AI Keys page)");
-    const j = await postJson(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${m}`, { Authorization: `Bearer ${key.api_key}` },
-      { prompt: prompt.slice(0, 2000), steps: 8 }, 180_000);
+    const run = (p: string) => postJson(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${m}`, { Authorization: `Bearer ${key.api_key}` },
+      { prompt: p.slice(0, 2000), steps: 8 }, 180_000);
+    // the safety filter sometimes flags harmless prompts: retry once with only the first part of the description
+    const j = await run(prompt).catch((e) => /NSFW/i.test(String(e?.message)) ? run(`${prompt.split(",").slice(0, 3).join(",")}, peaceful lofi illustration, no people`) : Promise.reject(e));
     const b64 = j.result?.image;
     if (!b64) throw new Error(`Cloudflare returned no image: ${JSON.stringify(j.errors ?? j).slice(0, 200)}`);
     return Buffer.from(b64, "base64");

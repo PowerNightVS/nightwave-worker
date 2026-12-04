@@ -9,7 +9,7 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   samples:
@@ -30,6 +30,12 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           if [ "${{ github.event.inputs.themes }}" = "probe" ]; then npx tsx scripts/probe-images.ts; else npx tsx scripts/thumb-samples.ts samples "${{ github.event.inputs.themes }}"; fi
+      - name: Push the pictures to the "thumb-samples" branch (easy to view on GitHub)
+        if: github.event.inputs.themes != 'probe'
+        run: |
+          cd samples && rm -f *.ass && git init -q -b thumb-samples && git add -A
+          git -c user.name="nightwave-bot" -c user.email="bot@users.noreply.github.com" commit -qm "Thumbnail samples ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" thumb-samples
       - uses: actions/upload-artifact@v4
         with:
           name: thumbnails
