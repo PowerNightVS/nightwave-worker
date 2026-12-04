@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { config } from "./config.js";
 import path from "node:path";
 import { db, log, notify, notifyOnce } from "./db.js";
 import { generateImage, artRoute, routeFor, textTask, extractJson } from "./ai.js";
@@ -291,8 +292,36 @@ export async function runJob(job: Job): Promise<"done" | "wait"> {
 async function runMixJob(job: Job, s: any, song: any, dir: string, t0: number) {
   const { manifest, theme } = await loadMix(song);
   const { data: recent } = await db().from("videos").select("style").order("created_at", { ascending: false }).limit(6);
+  // AI pictures: every new one is saved under art/<style>/, and when the image AI can't make one (daily free limit,
+  // outage) a saved picture of the same style is reused, so a mix never falls back to plain backgrounds
   const art = await artRoute();
-  const aiImage = art ? async (prompt: string) => generateImage(art.provider, art.key, art.model, prompt) : null;
+  const artDir = `art/${theme.id}`;
+  const { data: saved } = await db().storage.from("media").list(artDir, { limit: 200, sortBy: { column: "name", order: "asc" } });
+  const savedArt = (saved ?? []).filter((f) => /\.(jpg|png)$/.test(f.name)).map((f) => `${artDir}/${f.name}`);
+  const usedArt = new Set<string>();
+  const aiImage = async (prompt: string) => {
+    let err: unknown = new Error("no image AI key");
+    if (art) {
+      try {
+        const bytes = await generateImage(art.provider, art.key, art.model, prompt);
+        await upload("media", `${artDir}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, bytes, "image/jpeg").catch(() => {});
+        return bytes;
+      } catch (e) { err = e; }
+    }
+    const left = savedArt.filter((k) => !usedArt.has(k));
+    if (!left.length) {
+      // last resort: the starter picture that ships with the worker (music/art/<style>.jpg), once per mix
+      const starter = path.resolve(config.fontsDir, "..", "music", "art", `${theme.id}.jpg`);
+      if (!usedArt.has(starter) && await fs.stat(starter).then(() => true, () => false)) { usedArt.add(starter); return fs.readFile(starter); }
+      throw err;
+    }
+    const pickKey = left[Math.floor(Math.random() * left.length)];
+    usedArt.add(pickKey);
+    await log("info", `Image AI unavailable (${String((err as any)?.message ?? err).slice(0, 120)}) — reusing a saved ${theme.name} picture`);
+    return fs.readFile(await download("media", pickKey, path.join(dir, `saved-art-${usedArt.size}${path.extname(pickKey)}`)));
+  };
+  // keep the newest 40 pictures per style
+  if (savedArt.length > 40) await db().storage.from("media").remove(savedArt.slice(0, savedArt.length - 40)).catch(() => {});
   const { data: libRows } = await db().from("backgrounds").select("id, path, mood, last_used_at").eq("enabled", true).in("mood", [theme.mood, "any"])
     .order("last_used_at", { ascending: true, nullsFirst: true }).limit(5);
   const libraryPhoto = libRows?.length ? async () => {
