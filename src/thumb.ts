@@ -51,10 +51,10 @@ export function mixThumbAss(theme: Theme, badge: string) {
   const ev: string[] = [];
   const add = (layer: number, style: string, tags: string, text: string) => ev.push(`Dialogue: ${layer},0:00:00.00,0:00:05.00,${style},,0,0,0,,{${tags}}${text}`);
   // gentle gradient from the bottom-left so the text reads on any picture
-  add(0, "D", `\\an7\\pos(-200,${H - 420})\\p1\\1c&H0A0610&\\1a&H50&\\blur120`, rect(1150, 560));
+  add(0, "D", `\\an7\\pos(-200,${H - 420})\\p1\\1c&H0A0610&\\1a&H38&\\blur120`, rect(1150, 560));
   add(0, "D", `\\an7\\pos(-100,${H - 200})\\p1\\1c&H0A0610&\\1a&H60&\\blur60`, rect(W + 200, 300));
   // label (spaced capitals, in the style colour)
-  add(2, "L", `\\an1\\pos(${x + 4},${labelY.toFixed(0)})\\1c&H000000&\\1a&H70&\\blur8`, label);
+  add(2, "L", `\\an1\\pos(${x + 4},${labelY.toFixed(0)})\\1c&H000000&\\1a&H30&\\bord6\\3c&H000000&\\3a&H70&\\blur10`, label);
   add(3, "L", `\\an1\\pos(${x + 4},${labelY.toFixed(0)})\\1c${accent}`, label);
   // title: soft shadow + crisp white italic serif
   const title = (y: number, t: string) => {
