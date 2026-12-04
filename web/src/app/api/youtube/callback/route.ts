@@ -21,8 +21,11 @@ export async function GET(request: NextRequest) {
     await adminClient().from("youtube_tokens").upsert({
       id: 1, refresh_token: tokens.refresh_token, access_token: tokens.access_token ?? null,
       expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
-      channel_id: ch?.id ?? null, channel_title: ch?.snippet?.title ?? null, connected_at: new Date().toISOString(),
+      channel_id: ch?.id ?? null, channel_title: ch?.snippet?.title ?? null, connected_at: new Date().toISOString(), scope: tokens.scope ?? null,
     });
+    // let the worker (re)run the channel setup with the new permissions; playlists already made are kept
+    const { data: st } = await adminClient().from("settings").select("channel_setup").eq("id", 1).single();
+    await adminClient().from("settings").update({ channel_setup: { ...(st?.channel_setup ?? {}), version: 0, error: null } }).eq("id", 1);
     await supabase.from("logs").insert({ level: "info", source: "dashboard", message: `YouTube connected: ${ch?.snippet?.title ?? "unknown channel"}` });
     const res = back("connected=1");
     res.cookies.delete("yt_oauth_state");

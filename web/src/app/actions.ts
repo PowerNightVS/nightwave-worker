@@ -295,6 +295,14 @@ export async function disconnectYouTube() {
   revalidatePath("/channel");
 }
 
+export async function rerunChannelSetup() {
+  await requireOwner();
+  const { data: st } = await adminClient().from("settings").select("channel_setup").eq("id", 1).single();
+  await adminClient().from("settings").update({ channel_setup: { ...(st?.channel_setup ?? {}), version: 0, error: null } }).eq("id", 1);
+  await logAction("Channel setup queued — the worker applies it on its next run");
+  revalidatePath("/channel");
+}
+
 // ---------------- Notifications ----------------
 export async function markAllRead() {
   const { supabase } = await requireOwner();

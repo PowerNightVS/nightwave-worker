@@ -2,6 +2,7 @@ import http from "node:http";
 import { config } from "./config.js";
 import { db, log } from "./db.js";
 import { approvedTick, claimTick, cleanupTick, runJob, schedulerTick } from "./pipeline.js";
+import { channelSetupTick } from "./channel.js";
 
 let stopping = false;
 process.on("SIGTERM", () => { stopping = true; console.log("SIGTERM — finishing current step then exiting"); });
@@ -39,6 +40,7 @@ async function runOnce() {
   }
   state = "idle";
   await approvedTick();
+  await channelSetupTick().catch((e) => log("warn", `Channel setup error: ${e?.message ?? e}`));
   await claimTick();
   await cleanupTick();
   await heartbeat();
@@ -100,6 +102,7 @@ async function main() {
       await approvedTick();
       if (Date.now() - lastHousekeeping > 3600_000) {
         lastHousekeeping = Date.now();
+        await channelSetupTick().catch((e) => log("warn", `Channel setup error: ${e?.message ?? e}`));
         await claimTick();
         await cleanupTick();
       }

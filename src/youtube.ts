@@ -17,6 +17,7 @@ export async function youtubeClient() {
 export async function uploadVideo(o: {
   file: string; thumbnail?: string; title: string; description: string; tags: string[];
   privacyStatus: string; categoryId: string; publishAt?: string | null; syntheticMedia?: boolean; onProgress?: (f: number) => void;
+  /** metadata language and spoken language ("zxx" = instrumental, no words) */ language?: string; audioLanguage?: string;
 }): Promise<{ id: string; url: string }> {
   const yt = await youtubeClient();
   const size = fs.statSync(o.file).size;
@@ -26,7 +27,7 @@ export async function uploadVideo(o: {
     part: ["snippet", "status"],
     notifySubscribers: true,
     requestBody: {
-      snippet: { title: o.title, description: o.description, tags: o.tags, categoryId: o.categoryId, defaultLanguage: "si", defaultAudioLanguage: "si" },
+      snippet: { title: o.title, description: o.description, tags: o.tags, categoryId: o.categoryId, defaultLanguage: o.language ?? "si", defaultAudioLanguage: o.audioLanguage ?? "si" },
       status: scheduled
         ? { privacyStatus: "private", publishAt: o.publishAt!, selfDeclaredMadeForKids: false, embeddable: true, license: "youtube", containsSyntheticMedia: !!o.syntheticMedia }
         : { privacyStatus: o.privacyStatus, selfDeclaredMadeForKids: false, embeddable: true, license: "youtube", containsSyntheticMedia: !!o.syntheticMedia },

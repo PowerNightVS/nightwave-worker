@@ -10,7 +10,8 @@ export async function GET(request: NextRequest) {
   const url = oauth.generateAuthUrl({
     access_type: "offline",
     prompt: "consent", // always return a refresh token
-    scope: ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
+    // "youtube" = manage the channel (playlists, banner, description); upload + readonly kept for clarity on the consent screen
+    scope: ["https://www.googleapis.com/auth/youtube", "https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
     state,
   });
   const res = NextResponse.redirect(url);

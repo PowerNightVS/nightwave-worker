@@ -10,6 +10,7 @@ import { ensureDir, jobPath, makePreview, type Quality } from "./render.js";
 import { guessMood, type Mood, type StyleOptions } from "./style.js";
 import { nextRunAt } from "./time.js";
 import { uploadVideo, checkVideos } from "./youtube.js";
+import { addToStylePlaylist } from "./channel.js";
 import { CROSSFADE, mixDuration, mixMetadata, produceMix, releaseTracks, reserveMix, themeById, WaitForMusic, type MixManifest } from "./mix.js";
 
 type Job = { id: string; kind: "daily" | "test" | "rerender"; song_id: string | null; video_id: string | null; force_review: boolean; publish_at: string | null; attempts: number };
@@ -386,12 +387,16 @@ export async function uploadApproved(videoId: string, jobId?: string) {
     let last = 0;
     const res = await uploadVideo({
       file: v.local_path, thumbnail: hasThumb ? thumbFile : undefined, title: v.title, description: v.description, tags: v.tags,
-      privacyStatus: s.privacy_status, categoryId: s.category_id, publishAt: v.publish_at, syntheticMedia: v.songs?.source === "ai" && !String(v.songs?.ai_model ?? "").startsWith("nightwave-composer"),
+      privacyStatus: s.privacy_status, categoryId: s.category_id || "10", publishAt: v.publish_at,
+      ...(v.songs?.source === "ai" ? { language: "en", audioLanguage: "zxx" } : {}), syntheticMedia: v.songs?.source === "ai" && !String(v.songs?.ai_model ?? "").startsWith("nightwave-composer"),
       onProgress: (f) => { const p = Math.round(f * 100); if (p >= last + 10) { last = p; void log("debug", `Uploading "${v.title}" ${p}%`); } },
     });
     await db().from("videos").update({ status: "uploaded", youtube_video_id: res.id, youtube_url: res.url, uploaded_at: new Date().toISOString(), claim_status: "unknown" }).eq("id", videoId);
     await db().from("songs").update({ status: "uploaded", uploaded_at: new Date().toISOString() }).eq("id", v.song_id);
-    if (isMix(v.songs)) await freeMixStorage(v.song_id);
+    if (isMix(v.songs)) {
+      try { await addToStylePlaylist(res.id, (await loadMix(v.songs)).manifest.theme); } catch { /* playlist is optional */ }
+      await freeMixStorage(v.song_id);
+    }
     const jid = jobId ?? v.job_id;
     if (jid) await setJob(jid, { status: "done", progress: 100, finished_at: new Date().toISOString() });
     await log("info", `Uploaded "${v.title}" → ${res.url}`);
