@@ -8,9 +8,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { db } from "./db.js";
 import { ffmpeg, probe } from "./ffmpeg.js";
-import { buildThumbAss } from "./ass.js";
+import { makeMixThumbnail } from "./thumb.js";
 import { config } from "./config.js";
-import { makeThumbnail, prepareBackground, RES, type Quality } from "./render.js";
+import { prepareBackground, RES, type Quality } from "./render.js";
 import { chooseStyle, imagePrompt, type Mood, type StyleOptions, type VideoStyle } from "./style.js";
 import type { QcReport } from "./qc.js";
 
@@ -20,6 +20,7 @@ export const CROSSFADE = 4; // seconds of overlap between tracks
 export interface Theme {
   id: string; name: string; emoji: string; tag: string; uses: string; mood: Mood;
   bpm: [number, number]; base: string; leads: string[]; textures: string[]; keys: string[]; words: string[];
+  accent?: string; accent2?: string; art?: string;
 }
 let _themes: Theme[] | null = null;
 export async function themes(): Promise<Theme[]> {
@@ -164,7 +165,7 @@ export interface MixProduceInput {
   jobDir: string; manifest: MixManifest; theme: Theme; quality: Quality; styleOptions: StyleOptions;
   recentStyles: Partial<VideoStyle>[]; brand: { primary: string; accent: string; watermark: string }; channel: string;
   aiImage?: ((prompt: string) => Promise<Buffer | null>) | null; libraryPhoto?: (() => Promise<string | null>) | null;
-  seed?: number; onStage?: (stage: "background" | "rendering" | "checking", progress: number) => Promise<void> | void;
+  seed?: number; /** song title, e.g. "Rainy Night Lofi Vol. 2" (shown as VOL 2 on the thumbnail) */ title?: string; onStage?: (stage: "background" | "rendering" | "checking", progress: number) => Promise<void> | void;
   log?: (msg: string, data?: unknown) => Promise<void> | void;
   /** tests only: read track bytes from somewhere other than Supabase storage */
   getFile?: (tr: MixTrack) => Promise<Buffer>;
@@ -179,9 +180,13 @@ export async function produceMix(inp: MixProduceInput) {
 
   let style = chooseStyle(inp.theme.mood, inp.styleOptions, inp.recentStyles, { ai: !!inp.aiImage, library: !!inp.libraryPhoto }, inp.seed);
   let photo: string | undefined;
+  // with an image AI configured, every mix gets its own illustration (also used for the thumbnail)
+  if (inp.aiImage) style = { ...style, background: "ai_image" };
   if (style.background === "ai_image" && inp.aiImage) {
     try {
-      const bytes = await inp.aiImage(`${imagePrompt(style)}, cozy ${inp.theme.name.toLowerCase()} atmosphere, lofi aesthetic`);
+      const bytes = await inp.aiImage(inp.theme.art
+        ? `${inp.theme.art}, wide 16:9 composition, highly detailed, beautiful lighting, no text, no watermark, no logo`
+        : `${imagePrompt(style)}, cozy ${inp.theme.name.toLowerCase()} atmosphere, lofi aesthetic`);
       if (bytes && bytes.length > 10_000) { photo = path.join(inp.jobDir, "ai-bg.png"); await fs.writeFile(photo, bytes); }
     } catch (e) { await inp.log?.("AI background failed — using generated scene art instead", { error: String(e) }); }
   } else if (style.background === "library" && inp.libraryPhoto) {
@@ -219,11 +224,10 @@ export async function produceMix(inp: MixProduceInput) {
   const qc: QcReport = { ok: checks.every((c) => c.ok), checks: checks.map((c) => ({ ...c, fixable: "none" as const })), measured: { duration: p.duration, tracks: inp.manifest.tracks.length } };
   if (!qc.ok) throw Object.assign(new Error(`Mix check failed — ${checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join("; ")}`), { qc });
 
-  const thumbAss = path.join(inp.jobDir, "thumb.ass");
   const hrs = D >= 3300 ? `${Math.round(D / 3600)} HOUR` : `${Math.round(D / 60)} MIN`;
-  await fs.writeFile(thumbAss, buildThumbAss(style, { title: inp.theme.name, singer: inp.theme.tag }, "", inp.brand, { latin: `${hrs} MIX`, sinhala: "" }).ass);
+  const vol = inp.title?.match(/Vol\. (\d+)/)?.[1];
   const thumbPath = path.join(inp.jobDir, "thumbnail.jpg");
-  await makeThumbnail(thumbAss, thumbPath, bg);
+  await makeMixThumbnail(photo ?? bg, inp.theme, `${hrs} MIX${vol ? ` · VOL ${vol}` : ""}`, inp.jobDir, thumbPath, style.seed);
   await fs.rm(loop, { force: true });
   return { outPath, thumbPath, style, qc, introDuration: 0, audioDuration: D, attempts: 1 };
 }

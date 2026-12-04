@@ -305,7 +305,7 @@ async function runMixJob(job: Job, s: any, song: any, dir: string, t0: number) {
   const result = await produceMix({
     jobDir: dir, manifest, theme, quality: s.quality as Quality, styleOptions: s.style_options as StyleOptions,
     recentStyles: (recent ?? []).map((r: any) => r.style), brand: { primary: s.brand_primary, accent: s.brand_accent, watermark: s.watermark_text },
-    channel: s.channel_name, aiImage, libraryPhoto, onStage: (stage, progress) => setJob(job.id, { status: stage, progress }), log: (m, d) => log("warn", m, d),
+    channel: s.channel_name, title: song.title, aiImage, libraryPhoto, onStage: (stage, progress) => setJob(job.id, { status: stage, progress }), log: (m, d) => log("warn", m, d),
   });
   const { data: video, error: vErr } = await db().from("videos").insert({
     song_id: song.id, job_id: job.id, title: meta.title, description: meta.description, tags: meta.tags,
@@ -347,7 +347,7 @@ async function rebuildVideoFile(v: any, s: any): Promise<string> {
     const r = await produceMix({
       jobDir: dir, manifest, theme, quality: (v.quality ?? s.quality) as Quality, styleOptions: s.style_options as StyleOptions, recentStyles: [],
       seed: typeof v.style?.seed === "number" ? v.style.seed : undefined, brand: { primary: s.brand_primary, accent: s.brand_accent, watermark: s.watermark_text },
-      channel: s.channel_name, aiImage: null, libraryPhoto: null, log: (m, d) => log("warn", m, d),
+      channel: s.channel_name, title: song.title, aiImage: null, libraryPhoto: null, log: (m, d) => log("warn", m, d),
     });
     await db().from("videos").update({ local_path: r.outPath }).eq("id", v.id);
     return r.outPath;

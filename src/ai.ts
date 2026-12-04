@@ -13,6 +13,7 @@ export const DEFAULT_MODELS: Record<string, { text?: string; image?: string }> =
   openrouter: { text: "anthropic/claude-sonnet-4.5", image: "google/gemini-2.5-flash-image" },
   nvidia: { text: "meta/llama-3.3-70b-instruct" },
   gemini: { text: "gemini-2.5-flash", image: "gemini-2.5-flash-image" },
+  cloudflare: { image: "@cf/black-forest-labs/flux-1-schnell" },
   custom: { text: "" },
 };
 
@@ -80,6 +81,16 @@ export async function generateImage(provider: string, key: KeyRow, model: string
     if (url.startsWith("data:")) return Buffer.from(url.split(",")[1], "base64");
     const r = await fetch(url);
     return Buffer.from(await r.arrayBuffer());
+  }
+  if (provider === "cloudflare") {
+    // Workers AI free tier (10k neurons/day). base_url holds the Cloudflare account ID.
+    const account = (key.base_url ?? "").trim();
+    if (!account) throw new Error("Cloudflare needs your Account ID (AI Keys page)");
+    const j = await postJson(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${m}`, { Authorization: `Bearer ${key.api_key}` },
+      { prompt: prompt.slice(0, 2000), steps: 8 }, 180_000);
+    const b64 = j.result?.image;
+    if (!b64) throw new Error(`Cloudflare returned no image: ${JSON.stringify(j.errors ?? j).slice(0, 200)}`);
+    return Buffer.from(b64, "base64");
   }
   throw new Error(`Provider ${provider} does not support images here — use Gemini or OpenRouter for backgrounds.`);
 }

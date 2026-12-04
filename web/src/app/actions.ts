@@ -220,7 +220,7 @@ export async function setIntro(path: string | null) {
 }
 
 // ---------------- AI keys (service role — never sent to the browser) ----------------
-const PROVIDERS = ["anthropic", "openrouter", "nvidia", "gemini", "elevenlabs", "custom"];
+const PROVIDERS = ["anthropic", "openrouter", "nvidia", "gemini", "cloudflare", "elevenlabs", "custom"];
 
 export async function saveAiKey(f: FormData) {
   await requireOwner();
@@ -259,6 +259,11 @@ export async function testAiKey(provider: string): Promise<{ ok: boolean; messag
         body: JSON.stringify({ model: k.default_model || "claude-sonnet-5-5", max_tokens: 50, messages: [{ role: "user", content: prompt }] }) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error?.message ?? r.statusText);
       text = j.content?.[0]?.text ?? "";
+    } else if (provider === "cloudflare") {
+      const r = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", { signal: t, headers: { Authorization: `Bearer ${k.api_key}` } });
+      const j = await r.json(); if (!r.ok || !j.success) throw new Error(j.errors?.[0]?.message ?? r.statusText);
+      if (!k.base_url) throw new Error("Token works, but the Account ID is missing — add it and save again.");
+      text = `token ${j.result?.status ?? "active"}`;
     } else if (provider === "gemini") {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${k.default_model || "gemini-2.5-flash"}:generateContent`, { method: "POST", signal: t, headers: { "x-goog-api-key": k.api_key, "content-type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
