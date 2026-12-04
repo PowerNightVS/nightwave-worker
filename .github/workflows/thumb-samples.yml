@@ -28,9 +28,11 @@ jobs:
           DATA_DIR: ${{ runner.temp }}/nightwave
           SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://oifxigwecmupiyfbbihd.supabase.co' }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: npx tsx scripts/thumb-samples.ts samples "${{ github.event.inputs.themes }}"
+        run: |
+          if [ "${{ github.event.inputs.themes }}" = "probe" ]; then npx tsx scripts/probe-images.ts; else npx tsx scripts/thumb-samples.ts samples "${{ github.event.inputs.themes }}"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: thumbnails
           path: samples/*.jpg
+          if-no-files-found: ignore
           retention-days: 7
