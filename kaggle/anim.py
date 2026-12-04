@@ -1,7 +1,8 @@
 # NightWave image-to-video, run on a free Kaggle GPU by the worker (pushed as a private Kaggle script).
 # Wan 2.2 TI2V 5B (Apache 2.0) brings one lofi illustration to life with a still camera.
 # The worker replaces the PARAMS line below; the result is /kaggle/working/clip.mp4 + result.json.
-import json, os, subprocess, sys, time, traceback, urllib.request
+import gc, json, os, subprocess, sys, time, traceback, urllib.request
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 PARAMS = {}  # __PARAMS__
 OUT = "/kaggle/working"
@@ -70,17 +71,35 @@ try:
     log(f"loading {model} ({dtype})")
     vae = AutoencoderKLWan.from_pretrained(model, subfolder="vae", torch_dtype=torch.float32)
     pipe = WanImageToVideoPipeline.from_pretrained(model, vae=vae, torch_dtype=dtype)
-    pipe.enable_model_cpu_offload()
-    try:
-        pipe.vae.enable_tiling()
-    except Exception:
-        pass
+
+    # The UMT5 text encoder is ~11 GB: encode the prompt once (on the 2nd GPU when there is one), then drop it,
+    # so only the transformer and VAE take turns on GPU 0. Keeping it loaded ran a 16 GB T4 out of memory.
+    enc_dev = torch.device("cuda:1" if n_gpu > 1 else "cuda:0")
+    log(f"encoding the prompt on {enc_dev}")
+    pipe.text_encoder.to(enc_dev)
+    with torch.no_grad():
+        pe, ne = pipe.encode_prompt(prompt=PARAMS["prompt"], negative_prompt=PARAMS.get("negative", ""),
+                                    do_classifier_free_guidance=True, num_videos_per_prompt=1,
+                                    max_sequence_length=512, device=enc_dev)
+    pe, ne = pe.to("cuda:0"), ne.to("cuda:0")
+    pipe.text_encoder.to("cpu")
+    pipe.text_encoder = None
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    pipe.enable_model_cpu_offload(gpu_id=0)
+    for fn in ("enable_tiling", "enable_slicing"):
+        try:
+            getattr(pipe.vae, fn)()
+        except Exception:
+            pass
 
     def run(dt):
         if dt != pipe.transformer.dtype:
             pipe.transformer.to(dt)
+        torch.cuda.empty_cache()
         g = torch.Generator("cpu").manual_seed(int(PARAMS.get("seed", 42)))
-        return pipe(image=img, prompt=PARAMS["prompt"], negative_prompt=PARAMS.get("negative", ""), height=H, width=W, num_frames=F,
+        return pipe(image=img, prompt_embeds=pe.to(dt), negative_prompt_embeds=ne.to(dt), height=H, width=W, num_frames=F,
                     num_inference_steps=int(PARAMS.get("steps", 30)), guidance_scale=float(PARAMS.get("guidance", 5.0)), generator=g).frames[0]
 
     log(f"animating {W}x{H}, {F} frames, {PARAMS.get('steps', 30)} steps")
@@ -90,7 +109,7 @@ try:
         log("fp16 result was empty/NaN, retrying in bfloat16")
         frames = run(torch.bfloat16)
     export_to_video(frames, f"{OUT}/clip.mp4", fps=int(PARAMS.get("fps", 24)))
-    log("saved clip.mp4")
+    log(f"saved clip.mp4 (peak GPU memory {torch.cuda.max_memory_allocated(0) / 2**30:.1f} GB)")
     done(True, gpu=gpu, width=W, height=H, frames=F)
 except Exception as e:
     log("FAILED: " + "".join(traceback.format_exception(e))[-3000:])
