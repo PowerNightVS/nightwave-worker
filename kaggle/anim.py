@@ -82,34 +82,60 @@ try:
                                     do_classifier_free_guidance=True, num_videos_per_prompt=1,
                                     max_sequence_length=512, device=enc_dev)
     pe, ne = pe.to("cuda:0"), ne.to("cuda:0")
-    pipe.text_encoder.to("cpu")
+    enc = pipe.text_encoder
     pipe.text_encoder = None
+    del enc
     gc.collect()
     torch.cuda.empty_cache()
 
-    pipe.enable_model_cpu_offload(gpu_id=0)
+    # The 5B transformer is 10 GB in fp16: with its activations at 1280x704 it does not fit a 16 GB T4, so stream
+    # its layers from CPU RAM (group offload, overlapped on a CUDA stream); the small VAE stays on GPU 0.
+    gpu0 = torch.device("cuda:0")
+    pipe.transformer.enable_group_offload(onload_device=gpu0, offload_device=torch.device("cpu"),
+                                          offload_type="leaf_level", use_stream=True)
+    pipe.vae.to(gpu0)
     for fn in ("enable_tiling", "enable_slicing"):
         try:
             getattr(pipe.vae, fn)()
         except Exception:
             pass
 
-    def run(dt):
-        if dt != pipe.transformer.dtype:
-            pipe.transformer.to(dt)
+    def fit(im, w, h):
+        sc = max(w / im.width, h / im.height)
+        im = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
+        x, y = (im.width - w) // 2, (im.height - h) // 2
+        return im.crop((x, y, x + w, y + h))
+
+    def run(dt, w, h):
         torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(0)
         g = torch.Generator("cpu").manual_seed(int(PARAMS.get("seed", 42)))
-        return pipe(image=img, prompt_embeds=pe.to(dt), negative_prompt_embeds=ne.to(dt), height=H, width=W, num_frames=F,
+        return pipe(image=fit(img, w, h), prompt_embeds=pe.to(dt), negative_prompt_embeds=ne.to(dt), height=h, width=w, num_frames=F,
                     num_inference_steps=int(PARAMS.get("steps", 30)), guidance_scale=float(PARAMS.get("guidance", 5.0)), generator=g).frames[0]
 
-    log(f"animating {W}x{H}, {F} frames, {PARAMS.get('steps', 30)} steps")
-    frames = run(dtype)
+    sizes = [(W, H)] + ([(960, 544)] if (W, H) != (960, 544) else [])
+    frames = None
+    for w, h in sizes:
+        try:
+            log(f"animating {w}x{h}, {F} frames, {PARAMS.get('steps', 30)} steps")
+            ta = time.time()
+            frames = run(dtype, w, h)
+            log(f"animated in {time.time() - ta:.0f}s, peak GPU memory {torch.cuda.max_memory_allocated(0) / 2**30:.1f} GB")
+            W, H = w, h
+            break
+        except torch.OutOfMemoryError as e:
+            log(f"out of GPU memory at {w}x{h}: {str(e)[:160]}")
+            gc.collect()
+            torch.cuda.empty_cache()
+    if frames is None:
+        raise RuntimeError("out of GPU memory at every size")
     arr = np.asarray(frames, dtype=np.float32)
     if not np.isfinite(arr).all() or arr.max() < 0.02:
         log("fp16 result was empty/NaN, retrying in bfloat16")
-        frames = run(torch.bfloat16)
+        pipe.transformer.to(torch.bfloat16)
+        frames = run(torch.bfloat16, W, H)
     export_to_video(frames, f"{OUT}/clip.mp4", fps=int(PARAMS.get("fps", 24)))
-    log(f"saved clip.mp4 (peak GPU memory {torch.cuda.max_memory_allocated(0) / 2**30:.1f} GB)")
+    log("saved clip.mp4")
     done(True, gpu=gpu, width=W, height=H, frames=F)
 except Exception as e:
     log("FAILED: " + "".join(traceback.format_exception(e))[-3000:])
