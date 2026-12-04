@@ -172,6 +172,10 @@ export interface MixProduceInput {
 }
 
 /** Mix audio → background loop → full video by repeating the loop (no re-encode) → checks → thumbnail. */
+/** prompt for a mix illustration (background + thumbnail); open space on the left keeps room for the title */
+export const artPrompt = (t: Theme) =>
+  `${t.art}, wide cinematic 16:9 composition, main subject on the right side, calm open space on the left, masterpiece, highly detailed, beautiful soft lighting, studio ghibli inspired colours, no text, no letters, no watermark, no logo`;
+
 export async function produceMix(inp: MixProduceInput) {
   const [W, H] = RES[inp.quality];
   await inp.onStage?.("background", 8);
@@ -184,9 +188,7 @@ export async function produceMix(inp: MixProduceInput) {
   if (inp.aiImage) style = { ...style, background: "ai_image" };
   if (style.background === "ai_image" && inp.aiImage) {
     try {
-      const bytes = await inp.aiImage(inp.theme.art
-        ? `${inp.theme.art}, wide 16:9 composition, highly detailed, beautiful lighting, no text, no watermark, no logo`
-        : `${imagePrompt(style)}, cozy ${inp.theme.name.toLowerCase()} atmosphere, lofi aesthetic`);
+      const bytes = await inp.aiImage(inp.theme.art ? artPrompt(inp.theme) : `${imagePrompt(style)}, cozy ${inp.theme.name.toLowerCase()} atmosphere, lofi aesthetic`);
       if (bytes && bytes.length > 10_000) { photo = path.join(inp.jobDir, "ai-bg.png"); await fs.writeFile(photo, bytes); }
     } catch (e) { await inp.log?.("AI background failed — using generated scene art instead", { error: String(e) }); }
   } else if (style.background === "library" && inp.libraryPhoto) {

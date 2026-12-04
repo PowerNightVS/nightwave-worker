@@ -11,7 +11,7 @@ interface KeyRow { provider: string; api_key: string; base_url: string | null; d
 export const DEFAULT_MODELS: Record<string, { text?: string; image?: string }> = {
   anthropic: { text: "claude-sonnet-5-5" },
   openrouter: { text: "anthropic/claude-sonnet-4.5", image: "google/gemini-2.5-flash-image" },
-  nvidia: { text: "meta/llama-3.3-70b-instruct" },
+  nvidia: { text: "meta/llama-3.3-70b-instruct", image: "black-forest-labs/flux.1-schnell" },
   gemini: { text: "gemini-2.5-flash", image: "gemini-2.5-flash-image" },
   cloudflare: { image: "@cf/black-forest-labs/flux-1-schnell" },
   custom: { text: "" },
@@ -32,6 +32,21 @@ export async function routeFor(task: Task): Promise<{ route: Route; key: KeyRow 
   const key = (await keys()).find((k) => k.provider === route.provider);
   if (!key) return null;
   return { route, key };
+}
+
+/**
+ * Image AI for mix artwork: the "Background images" route if one is set, otherwise any saved key that can
+ * make images for free (Cloudflare, then NVIDIA), so every mix gets a real illustration.
+ */
+export async function artRoute(): Promise<{ provider: string; key: KeyRow; model?: string } | null> {
+  const r = await routeFor("backgrounds");
+  if (r) return { provider: r.route.provider, key: r.key, model: r.route.model };
+  const all = await keys();
+  for (const p of ["cloudflare", "nvidia"]) {
+    const k = all.find((x) => x.provider === p && (p !== "cloudflare" || x.base_url));
+    if (k) return { provider: p, key: k };
+  }
+  return null;
 }
 
 async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 120_000) {
@@ -81,6 +96,14 @@ export async function generateImage(provider: string, key: KeyRow, model: string
     if (url.startsWith("data:")) return Buffer.from(url.split(",")[1], "base64");
     const r = await fetch(url);
     return Buffer.from(await r.arrayBuffer());
+  }
+  if (provider === "nvidia") {
+    // build.nvidia.com hosted FLUX (free credits with an NVIDIA developer key), 16:9-ish 1344×768
+    const j = await postJson(`https://ai.api.nvidia.com/v1/genai/${m}`, { Authorization: `Bearer ${key.api_key}`, Accept: "application/json" },
+      { prompt: prompt.slice(0, 2000), width: 1344, height: 768, steps: 4, seed: Math.floor(Math.random() * 2 ** 31) }, 180_000);
+    const b64 = j.artifacts?.[0]?.base64 ?? j.image;
+    if (!b64) throw new Error(`NVIDIA returned no image: ${JSON.stringify(j).slice(0, 200)}`);
+    return Buffer.from(b64, "base64");
   }
   if (provider === "cloudflare") {
     // Workers AI free tier (10k neurons/day). base_url holds the Cloudflare account ID.

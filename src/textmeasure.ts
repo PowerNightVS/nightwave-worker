@@ -16,6 +16,8 @@ const FILES: Record<string, string> = {
   "Lyrics Gemunu|1": "LyricsGemunu-Bold.ttf",
   "Lyrics Poppins|0": "LyricsPoppins-Regular.ttf",
   "Lyrics Poppins|1": "LyricsPoppins-Bold.ttf",
+  "Playfair Display Italic|0": "PlayfairDisplay-Italic.ttf",
+  "Playfair Display|0": "PlayfairDisplay.ttf",
 };
 
 const cache = new Map<string, { font: any; upem: number; k: number }>();

@@ -1,0 +1,36 @@
+# Test: make AI artwork + thumbnails for some styles with the saved image key, and keep them as a downloadable artifact.
+name: Thumbnail samples
+
+on:
+  workflow_dispatch:
+    inputs:
+      themes:
+        description: "Style ids, comma separated (empty = all)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  samples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fontconfig
+      - run: npm ci --omit=dev
+      - name: Make samples
+        env:
+          DATA_DIR: ${{ runner.temp }}/nightwave
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://oifxigwecmupiyfbbihd.supabase.co' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx scripts/thumb-samples.ts samples "${{ github.event.inputs.themes }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thumbnails
+          path: samples/*.jpg
+          retention-days: 7

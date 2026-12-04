@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { db, log, notify, notifyOnce } from "./db.js";
-import { generateImage, routeFor, textTask, extractJson } from "./ai.js";
+import { generateImage, artRoute, routeFor, textTask, extractJson } from "./ai.js";
 import { buildMetadata, buildMusicMetadata } from "./metadata.js";
 import { composeTrack, DEFAULT_MUSIC, elevenKey, GENRE_LABEL, nameTrack, planTrack } from "./music.js";
 import { produce } from "./produce.js";
@@ -291,8 +291,8 @@ export async function runJob(job: Job): Promise<"done" | "wait"> {
 async function runMixJob(job: Job, s: any, song: any, dir: string, t0: number) {
   const { manifest, theme } = await loadMix(song);
   const { data: recent } = await db().from("videos").select("style").order("created_at", { ascending: false }).limit(6);
-  const bgRoute = await routeFor("backgrounds");
-  const aiImage = bgRoute ? async (prompt: string) => generateImage(bgRoute.route.provider, bgRoute.key, bgRoute.route.model, prompt) : null;
+  const art = await artRoute();
+  const aiImage = art ? async (prompt: string) => generateImage(art.provider, art.key, art.model, prompt) : null;
   const { data: libRows } = await db().from("backgrounds").select("id, path, mood, last_used_at").eq("enabled", true).in("mood", [theme.mood, "any"])
     .order("last_used_at", { ascending: true, nullsFirst: true }).limit(5);
   const libraryPhoto = libRows?.length ? async () => {
