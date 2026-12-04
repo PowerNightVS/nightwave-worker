@@ -22,9 +22,27 @@ def done(ok, **extra):
 try:
     os.environ.setdefault("HF_HOME", "/tmp/hf")
     os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    log(f"python {sys.version.split()[0]} at {sys.executable}")
+    try:
+        import torch as _t
+        log(f"torch {_t.__version__}, cuda available: {_t.cuda.is_available()}")
+    except Exception as e:
+        log(f"torch not importable yet: {e}")
+    # Kaggle only gives a notebook internet after the account's phone number is verified.
+    for url in ("https://pypi.org/simple/pip/", "https://huggingface.co/api/models/Wan-AI/Wan2.2-TI2V-5B-Diffusers"):
+        try:
+            urllib.request.urlopen(url, timeout=20).read(200)
+            log(f"internet ok: {url.split('/')[2]}")
+        except Exception as e:
+            raise RuntimeError(f"NO_INTERNET: the Kaggle notebook cannot reach {url.split('/')[2]} ({e}). "
+                             "Verify your phone number at kaggle.com/settings so notebooks get internet and GPU.")
     log("installing libraries")
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "diffusers>=0.35.0", "transformers>=4.51", "accelerate",
-                    "ftfy", "imageio", "imageio-ffmpeg", "hf_transfer", "sentencepiece"], check=True)
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--timeout", "60", "--retries", "2",
+                        "diffusers>=0.35.0", "transformers>=4.51", "accelerate", "ftfy", "imageio", "imageio-ffmpeg",
+                        "hf_transfer", "sentencepiece"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("pip failed: " + (r.stderr or r.stdout)[-1500:])
+    log("libraries ready")
     import numpy as np
     import torch
     from PIL import Image
