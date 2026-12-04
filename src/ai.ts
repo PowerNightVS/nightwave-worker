@@ -98,12 +98,32 @@ export async function generateImage(provider: string, key: KeyRow, model: string
     return Buffer.from(await r.arrayBuffer());
   }
   if (provider === "nvidia") {
-    // build.nvidia.com hosted FLUX (free credits with an NVIDIA developer key), 16:9-ish 1344×768
-    const j = await postJson(`https://ai.api.nvidia.com/v1/genai/${m}`, { Authorization: `Bearer ${key.api_key}`, Accept: "application/json" },
-      { prompt: prompt.slice(0, 2000), width: 1344, height: 768, steps: 4 }, 180_000);
-    const b64 = j.artifacts?.[0]?.base64 ?? j.image;
-    if (!b64) throw new Error(`NVIDIA returned no image: ${JSON.stringify(j).slice(0, 200)}`);
-    return Buffer.from(b64, "base64");
+    // build.nvidia.com hosted FLUX (free credits). The free queue can be slow, so wait long, follow 202 "pending"
+    // replies, and fall back from schnell to dev.
+    const tries = [m, ...(m.includes("schnell") ? ["black-forest-labs/flux.1-dev"] : [])];
+    let last: unknown;
+    for (const model of tries) {
+      try {
+        const body = { prompt: prompt.slice(0, 2000), width: 1344, height: 768, steps: model.includes("schnell") ? 4 : 20 };
+        const auth = { Authorization: `Bearer ${key.api_key}`, Accept: "application/json" };
+        let res = await fetch(`https://ai.api.nvidia.com/v1/genai/${model}`, { method: "POST", headers: { "Content-Type": "application/json", ...auth, "NVCF-POLL-SECONDS": "300" },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(330_000) });
+        const until = Date.now() + 10 * 60_000;
+        while (res.status === 202 && Date.now() < until) {
+          const id = res.headers.get("nvcf-reqid");
+          if (!id) break;
+          res = await fetch(`https://api.nvcf.nvidia.com/v2/nvcf/pexec/status/${id}`, { headers: { ...auth, "NVCF-POLL-SECONDS": "60" }, signal: AbortSignal.timeout(90_000) });
+        }
+        const text = await res.text();
+        if (!res.ok) throw new Error(`${model}: ${res.status} ${text.slice(0, 300)}`);
+        const j = JSON.parse(text);
+        const b64 = j.artifacts?.[0]?.base64 ?? j.image;
+        if (!b64) throw new Error(`${model}: no image in reply ${text.slice(0, 200)}`);
+        if (j.artifacts?.[0]?.finishReason && j.artifacts[0].finishReason !== "SUCCESS") throw new Error(`${model}: ${j.artifacts[0].finishReason}`);
+        return Buffer.from(b64, "base64");
+      } catch (e) { last = e; }
+    }
+    throw last instanceof Error ? last : new Error(String(last));
   }
   if (provider === "cloudflare") {
     // Workers AI free tier (10k neurons/day). base_url holds the Cloudflare account ID.
