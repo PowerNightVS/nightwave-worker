@@ -1,15 +1,17 @@
-// Diagnostic: which NVIDIA image models answer, and how fast (prints status codes only, never the key).
+// Diagnostic: which saved keys can make images (prints results only, never keys).
+import fs from "node:fs/promises";
 import { db } from "../src/db.js";
-const { data } = await db().from("ai_keys").select("provider, api_key").eq("provider", "nvidia").single();
-const models = ["black-forest-labs/flux.1-schnell", "black-forest-labs/flux.1-dev", "stabilityai/stable-diffusion-3-medium", "black-forest-labs/flux.1-kontext-dev"];
-for (const m of models) {
-  for (const body of [{ prompt: "cozy lofi anime room at night", width: 1344, height: 768, steps: 4 }, { prompt: "cozy lofi anime room at night" }]) {
-    const t0 = Date.now();
-    try {
-      const r = await fetch(`https://ai.api.nvidia.com/v1/genai/${m}`, { method: "POST", headers: { Authorization: `Bearer ${data!.api_key}`, Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(100_000) });
-      const txt = await r.text();
-      console.log(`${m} ${Object.keys(body).length}keys -> ${r.status} in ${((Date.now() - t0) / 1000).toFixed(0)}s reqid=${r.headers.get("nvcf-reqid") ?? "-"} ${txt.replace(/"[A-Za-z0-9+/=]{200,}"/g, '"<b64>"').slice(0, 220)}`);
-    } catch (e: any) { console.log(`${m} -> ERROR ${e?.message} after ${((Date.now() - t0) / 1000).toFixed(0)}s`); }
-  }
+import { generateImage } from "../src/ai.js";
+const { data } = await db().from("ai_keys").select("*");
+await fs.mkdir("samples", { recursive: true });
+const tries: [string, string][] = [["gemini", "gemini-2.5-flash-image"], ["gemini", "gemini-2.0-flash-preview-image-generation"], ["openrouter", "google/gemini-2.5-flash-image"]];
+for (const [p, m] of tries) {
+  const key = data?.find((k: any) => k.provider === p);
+  if (!key) { console.log(`${p} ${m} -> no key`); continue; }
+  const t0 = Date.now();
+  try {
+    const img = await generateImage(p, key, m, "cozy anime lofi illustration of a rainy bedroom window at night, cat on the sill, wide 16:9");
+    await fs.writeFile(`samples/probe-${p}.png`, img);
+    console.log(`${p} ${m} -> OK ${img.length} bytes in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  } catch (e: any) { console.log(`${p} ${m} -> ERROR ${String(e?.message ?? e).slice(0, 250)}`); }
 }
