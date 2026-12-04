@@ -10,7 +10,7 @@ const PROVIDERS = [
   { id: "openrouter", name: "OpenRouter", text: true, image: true, model: "anthropic/claude-sonnet-4.5", url: "openrouter.ai/keys" },
   { id: "nvidia", name: "NVIDIA NIM", text: true, image: false, model: "meta/llama-3.3-70b-instruct", url: "build.nvidia.com" },
   { id: "gemini", name: "Google Gemini", text: true, image: true, model: "gemini-2.5-flash", url: "aistudio.google.com/apikey" },
-  { id: "cloudflare", name: "Cloudflare Workers AI (free images)", text: false, image: true, model: "@cf/black-forest-labs/flux-1-schnell", url: "dash.cloudflare.com → AI → Workers AI → Use REST API (token + Account ID)" },
+  { id: "cloudflare", name: "Cloudflare Workers AI (free images)", text: false, image: true, model: "@cf/black-forest-labs/flux-2-klein-4b", url: "dash.cloudflare.com → AI → Workers AI → Use REST API (token + Account ID)" },
   { id: "elevenlabs", name: "ElevenLabs (music)", text: false, image: false, model: "music_v1", url: "elevenlabs.io → Developers → API keys" },
   { id: "custom", name: "Other (OpenAI-compatible)", text: true, image: true, model: "", url: "any /v1/chat/completions API" },
 ];

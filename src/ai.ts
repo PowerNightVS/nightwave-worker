@@ -13,7 +13,7 @@ export const DEFAULT_MODELS: Record<string, { text?: string; image?: string }> =
   openrouter: { text: "anthropic/claude-sonnet-4.5", image: "google/gemini-2.5-flash-image" },
   nvidia: { text: "meta/llama-3.3-70b-instruct", image: "black-forest-labs/flux.1-schnell" },
   gemini: { text: "gemini-2.5-flash", image: "gemini-2.5-flash-image" },
-  cloudflare: { image: "@cf/black-forest-labs/flux-1-schnell" },
+  cloudflare: { image: "@cf/black-forest-labs/flux-2-klein-4b" },
   custom: { text: "" },
 };
 
@@ -129,10 +129,24 @@ export async function generateImage(provider: string, key: KeyRow, model: string
     // Workers AI free tier (10k neurons/day). base_url holds the Cloudflare account ID.
     const account = (key.base_url ?? "").trim();
     if (!account) throw new Error("Cloudflare needs your Account ID (AI Keys page)");
-    const run = (p: string) => postJson(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${m}`, { Authorization: `Bearer ${key.api_key}` },
-      { prompt: p.slice(0, 2000), steps: 8 }, 180_000);
-    // the safety filter sometimes flags harmless prompts: retry once with only the first part of the description
-    const j = await run(prompt).catch((e) => /NSFW/i.test(String(e?.message)) ? run(`${prompt.split(",").slice(0, 3).join(",")}, peaceful lofi illustration, no people`) : Promise.reject(e));
+    const url = (model: string) => `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`;
+    const run = async (p: string, model = m): Promise<any> => {
+      if (model.includes("flux-2")) {
+        // FLUX.2 models take multipart form data and can make true full-HD widescreen pictures
+        const fd = new FormData();
+        fd.append("prompt", p.slice(0, 2000)); fd.append("width", "1920"); fd.append("height", "1088");
+        const res = await fetch(url(model), { method: "POST", headers: { Authorization: `Bearer ${key.api_key}` }, body: fd, signal: AbortSignal.timeout(180_000) });
+        const text = await res.text();
+        if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 400)}`);
+        return JSON.parse(text);
+      }
+      return postJson(url(model), { Authorization: `Bearer ${key.api_key}` }, { prompt: p.slice(0, 2000), steps: 8 }, 180_000);
+    };
+    const safe = (e: any) => /NSFW/i.test(String(e?.message)) ? run(`${prompt.split(",").slice(0, 3).join(",")}, peaceful lofi illustration, no people`) : Promise.reject(e);
+    // the safety filter sometimes flags harmless prompts: retry once with only the first part of the description;
+    // if a newer model fails for another reason, fall back to FLUX.1 schnell (square 1024 px)
+    const j = await run(prompt).catch(safe).catch((e) => m !== "@cf/black-forest-labs/flux-1-schnell" && !/NSFW/i.test(String(e?.message))
+      ? run(prompt, "@cf/black-forest-labs/flux-1-schnell") : Promise.reject(e));
     const b64 = j.result?.image;
     if (!b64) throw new Error(`Cloudflare returned no image: ${JSON.stringify(j.errors ?? j).slice(0, 200)}`);
     return Buffer.from(b64, "base64");

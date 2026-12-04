@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { db } from "./db.js";
 import { ffmpeg, probe } from "./ffmpeg.js";
 import { makeMixThumbnail } from "./thumb.js";
+import { fxAss, type Fx } from "./fx.js";
 import { config } from "./config.js";
 import { prepareBackground, RES, type Quality } from "./render.js";
 import { chooseStyle, imagePrompt, type Mood, type StyleOptions, type VideoStyle } from "./style.js";
@@ -20,7 +21,7 @@ export const CROSSFADE = 4; // seconds of overlap between tracks
 export interface Theme {
   id: string; name: string; emoji: string; tag: string; uses: string; mood: Mood;
   bpm: [number, number]; base: string; leads: string[]; textures: string[]; keys: string[]; words: string[];
-  accent?: string; accent2?: string; art?: string;
+  accent?: string; accent2?: string; art?: string; fx?: Fx[];
 }
 let _themes: Theme[] | null = null;
 export async function themes(): Promise<Theme[]> {
@@ -172,9 +173,23 @@ export interface MixProduceInput {
 }
 
 /** Mix audio → background loop → full video by repeating the loop (no re-encode) → checks → thumbnail. */
-/** prompt for a mix illustration (background + thumbnail); open space on the left keeps room for the title */
-export const artPrompt = (t: Theme) =>
-  `${t.art}, wide cinematic 16:9 composition, main subject on the right side, calm open space on the left, masterpiece, highly detailed, beautiful soft lighting, studio ghibli inspired colours, no text, no letters, no watermark, no logo`;
+/** prompt for one mix illustration (background + thumbnail); open space on the left keeps room for the title */
+const VARIANTS = ["", ", a different view of the same place, closer and more intimate", ", a wider view of the same place showing more of the surroundings",
+  ", the same place at a slightly different moment with different light"];
+export const artPrompt = (t: Theme, variant = 0) =>
+  `${t.art}${VARIANTS[variant % VARIANTS.length]}, wide cinematic 16:9 composition, main subject on the right side, calm open space on the left, masterpiece, highly detailed, beautiful soft lighting, studio ghibli inspired colours, no text, no letters, no watermark, no logo`;
+
+const SCENE_SECONDS = Number(process.env.MIX_SCENE_SECONDS) || 900;   // one illustration per ~15 minutes
+const L = 120;               // seamless loop length (s)
+const XF = 4;                // crossfade between scenes (s, a multiple of the 2 s keyframe interval)
+const X264 = ["-c:v", "libx264", "-preset", "medium", "-crf", "22", "-tune", "film", "-pix_fmt", "yuv420p", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-r", "30", "-an"];
+
+/** crisp, slightly larger copy of an illustration for the drifting camera (no blur — the art is the show) */
+async function prepareArt(photo: string, W: number, H: number, out: string) {
+  const ss = H > 1080 ? 1.5 : 2, BW = Math.round((W * 1.12 * ss) / 2) * 2, BH = Math.round((H * 1.12 * ss) / 2) * 2;
+  await ffmpeg(["-i", photo, "-vf", `scale=${BW}:${BH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${BW}:${BH},unsharp=5:5:0.5,eq=saturation=1.06,format=rgb24`, "-frames:v", "1", out]);
+  return out;
+}
 
 export async function produceMix(inp: MixProduceInput) {
   const [W, H] = RES[inp.quality];
@@ -183,35 +198,69 @@ export async function produceMix(inp: MixProduceInput) {
   const D = (await probe(audio)).duration;
 
   let style = chooseStyle(inp.theme.mood, inp.styleOptions, inp.recentStyles, { ai: !!inp.aiImage, library: !!inp.libraryPhoto }, inp.seed);
-  let photo: string | undefined;
-  // with an image AI configured, every mix gets its own illustration (also used for the thumbnail)
-  if (inp.aiImage) style = { ...style, background: "ai_image" };
-  if (style.background === "ai_image" && inp.aiImage) {
-    try {
-      const bytes = await inp.aiImage(inp.theme.art ? artPrompt(inp.theme) : `${imagePrompt(style)}, cozy ${inp.theme.name.toLowerCase()} atmosphere, lofi aesthetic`);
-      if (bytes && bytes.length > 10_000) { photo = path.join(inp.jobDir, "ai-bg.png"); await fs.writeFile(photo, bytes); }
-    } catch (e) { await inp.log?.("AI background failed — using generated scene art instead", { error: String(e) }); }
+  // ---- pictures: several AI illustrations of the same mood (one per ~15 min), else library photo / generated scene ----
+  const photos: string[] = [];
+  if (inp.aiImage) {
+    style = { ...style, background: "ai_image" };
+    const want = Math.max(1, Math.min(4, Math.round(D / SCENE_SECONDS)));
+    for (let i = 0; i < want; i++) {
+      try {
+        const bytes = await inp.aiImage(inp.theme.art ? artPrompt(inp.theme, i) : `${imagePrompt(style)}, cozy ${inp.theme.name.toLowerCase()} atmosphere, lofi aesthetic`);
+        if (bytes && bytes.length > 10_000) { const f = path.join(inp.jobDir, `ai-art-${i}.png`); await fs.writeFile(f, bytes); photos.push(f); }
+      } catch (e) { await inp.log?.(`AI picture ${i + 1} failed`, { error: String(e).slice(0, 300) }); }
+    }
+    if (!photos.length) await inp.log?.("AI pictures failed — using generated scene art instead");
   } else if (style.background === "library" && inp.libraryPhoto) {
-    photo = (await inp.libraryPhoto()) ?? undefined;
+    const ph = await inp.libraryPhoto();
+    if (ph) photos.push(ph);
   }
-  if ((style.background === "ai_image" || style.background === "library") && !photo) style = { ...style, background: "scene" };
-  const bg = await prepareBackground(style, W, H, inp.jobDir, photo);
+  if ((style.background === "ai_image" || style.background === "library") && !photos.length) style = { ...style, background: "scene" };
+  const bgs = photos.length
+    ? await Promise.all(photos.map((ph, i) => prepareArt(ph, W, H, path.join(inp.jobDir, `scene-${i}.png`))))
+    : [await prepareBackground(style, W, H, inp.jobDir)];
 
-  // ---- seamless loop: the crop window travels a closed ellipse over L seconds, film grain is random per frame ----
+  // ---- one seamless 120 s loop per scene: drifting camera + weather/light effects + label ----
   await inp.onStage?.("rendering", 20);
-  const L = 120;
   const ss = H > 1080 ? 1.5 : 2, CW = Math.round(W * ss), CH = Math.round(H * ss);
   const label = path.join(inp.jobDir, "label.ass");
   await fs.writeFile(label, labelAss(W, H, L, style, inp.theme.name, `${inp.theme.tag} · ${inp.channel}`));
-  const loop = path.join(inp.jobDir, "loop.mp4");
-  await ffmpeg(["-loop", "1", "-framerate", "30", "-t", String(L), "-i", bg, "-vf",
-    `crop=${CW}:${CH}:x='(iw-ow)*(0.5+0.42*sin(2*PI*t/${L}))':y='(ih-oh)*(0.5+0.42*cos(2*PI*t/${L}))',scale=${W}:${H}:flags=bicubic,setsar=1,` +
-    `vignette=angle=PI/5,eq=brightness='0.012*sin(2*PI*t/4)':eval=frame,ass='${fpath(label)}':fontsdir='${fpath(config.fontsDir)}',format=yuv420p`,
-    "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-tune", "film", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-r", "30", "-an", loop]);
+  const loops: string[] = [];
+  for (let i = 0; i < bgs.length; i++) {
+    const fxFile = path.join(inp.jobDir, `fx-${i}.ass`);
+    await fs.writeFile(fxFile, fxAss(inp.theme.fx ?? ["dust"], W, H, L, inp.theme.accent ?? "#FFD9A0", (style.seed ?? 1) + i * 101));
+    const loop = path.join(inp.jobDir, `loop-${i}.mp4`);
+    // each scene drifts on its own path (phase shift) so cuts between scenes feel like a new camera move
+    const ph = (i * 0.37).toFixed(2);
+    await ffmpeg(["-loop", "1", "-framerate", "30", "-t", String(L), "-i", bgs[i], "-vf",
+      `crop=${CW}:${CH}:x='(iw-ow)*(0.5+0.42*sin(2*PI*(t/${L}+${ph})))':y='(ih-oh)*(0.5+0.42*cos(2*PI*(t/${L}+${ph})))',scale=${W}:${H}:flags=bicubic,setsar=1,format=yuv420p,` +
+      `vignette=angle=PI/5,eq=brightness='0.012*sin(2*PI*t/4)':eval=frame,ass='${fpath(fxFile)}':fontsdir='${fpath(config.fontsDir)}',ass='${fpath(label)}':fontsdir='${fpath(config.fontsDir)}',format=yuv420p`,
+      ...X264, loop], undefined, 3600_000);
+    loops.push(loop);
+    await inp.onStage?.("rendering", 20 + Math.round((35 * (i + 1)) / bgs.length));
+  }
+
+  // ---- timeline: scene 1 loops, crossfade, scene 2 loops, ... (only the 4 s crossfades are re-encoded) ----
+  const list: string[] = [];
+  const per = Math.max(1, Math.round(D / bgs.length / L));
+  for (let i = 0; i < loops.length; i++) {
+    const last = i === loops.length - 1;
+    const reps = last ? Math.ceil(D / L) + 1 : per;
+    if (i === 0) for (let k = 0; k < reps; k++) list.push(loops[0]);
+    else {
+      const trans = path.join(inp.jobDir, `xfade-${i}.mp4`), tail = path.join(inp.jobDir, `tail-${i}.mp4`);
+      await ffmpeg(["-t", String(XF), "-i", loops[i - 1], "-t", String(XF), "-i", loops[i], "-filter_complex",
+        `[0:v][1:v]xfade=transition=fade:duration=${XF}:offset=0,format=yuv420p`, ...X264, trans]);
+      await ffmpeg(["-ss", String(XF), "-i", loops[i], "-c", "copy", "-an", tail]);
+      list.push(trans, tail);
+      for (let k = 1; k < reps; k++) list.push(loops[i]);
+    }
+  }
+  const listFile = path.join(inp.jobDir, "timeline.txt");
+  await fs.writeFile(listFile, list.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n") + "\n");
 
   await inp.onStage?.("rendering", 60);
   const outPath = path.join(inp.jobDir, "video-mix.mp4");
-  await ffmpeg(["-stream_loop", "-1", "-i", loop, "-i", audio, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+  await ffmpeg(["-f", "concat", "-safe", "0", "-i", listFile, "-i", audio, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
     "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-t", D.toFixed(2), "-movflags", "+faststart", outPath],
     undefined, 4 * 3600_000);
 
@@ -229,8 +278,8 @@ export async function produceMix(inp: MixProduceInput) {
   const hrs = D >= 3300 ? `${Math.round(D / 3600)} HOUR` : `${Math.round(D / 60)} MIN`;
   const vol = inp.title?.match(/Vol\. (\d+)/)?.[1];
   const thumbPath = path.join(inp.jobDir, "thumbnail.jpg");
-  await makeMixThumbnail(photo ?? bg, inp.theme, `${hrs} MIX${vol ? ` · VOL ${vol}` : ""}`, inp.jobDir, thumbPath, style.seed);
-  await fs.rm(loop, { force: true });
+  await makeMixThumbnail(photos[0] ?? bgs[0], inp.theme, `${hrs} MIX${vol ? ` · VOL ${vol}` : ""}`, inp.jobDir, thumbPath, style.seed);
+  for (const f of list) await fs.rm(f, { force: true }).catch(() => {});
   return { outPath, thumbPath, style, qc, introDuration: 0, audioDuration: D, attempts: 1 };
 }
 

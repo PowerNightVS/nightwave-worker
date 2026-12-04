@@ -67,7 +67,11 @@
       ],
       "accent": "#FFB86B",
       "accent2": "#7C5CFF",
-      "art": "cozy anime-style lofi illustration, a student studying at a wooden desk by a big window at 1 a.m., warm desk lamp glow, stacks of books, a steaming mug, city lights and moon outside, purple and orange night palette, detailed, soft lighting"
+      "art": "cozy anime-style lofi illustration, a student studying at a wooden desk by a big window at 1 a.m., warm desk lamp glow, stacks of books, a steaming mug, city lights and moon outside, purple and orange night palette, detailed, soft lighting",
+      "fx": [
+        "dust",
+        "stars"
+      ]
     },
     {
       "id": "rainy-night",
@@ -132,7 +136,11 @@
       ],
       "accent": "#7DD3FC",
       "accent2": "#3B4A9C",
-      "art": "cozy anime-style lofi illustration, view from inside a dim cozy room looking out a rain-covered window at night, raindrops on the glass, blurred city lights, a cat sleeping on the windowsill, small plant, blue and teal palette, moody, soft glow"
+      "art": "cozy anime-style lofi illustration, view from inside a dim cozy room looking out a rain-covered window at night, raindrops on the glass, blurred city lights, a cat sleeping on the windowsill, small plant, blue and teal palette, moody, soft glow",
+      "fx": [
+        "rain",
+        "dust"
+      ]
     },
     {
       "id": "coffee-shop",
@@ -197,7 +205,10 @@
       ],
       "accent": "#FFD08A",
       "accent2": "#B5651D",
-      "art": "cozy anime-style lofi illustration of a small corner coffee shop in the morning, warm sunlight through the window, latte with latte art on a wooden table, plants, chalkboard menu, warm brown and cream palette, inviting"
+      "art": "cozy anime-style lofi illustration of a small corner coffee shop in the morning, warm sunlight through the window, latte with latte art on a wooden table, plants, chalkboard menu, warm brown and cream palette, inviting",
+      "fx": [
+        "dust"
+      ]
     },
     {
       "id": "tokyo-night",
@@ -262,7 +273,10 @@
       ],
       "accent": "#FF6AD5",
       "accent2": "#22D3EE",
-      "art": "anime-style lofi illustration of a quiet Tokyo street at midnight after rain, neon signs reflecting on wet asphalt, vending machine glow, a car parked, pink and cyan neon palette, cinematic, detailed"
+      "art": "anime-style lofi illustration of a quiet Tokyo street at midnight after rain, neon signs reflecting on wet asphalt, vending machine glow, a car parked, pink and cyan neon palette, cinematic, detailed",
+      "fx": [
+        "rain"
+      ]
     },
     {
       "id": "space-lofi",
@@ -327,7 +341,11 @@
       ],
       "accent": "#A78BFA",
       "accent2": "#38BDF8",
-      "art": "dreamy lofi illustration of a small astronaut sitting on a tiny planet with headphones, looking at a huge glowing nebula and ringed planet, stars, purple and blue cosmic palette, soft and peaceful"
+      "art": "dreamy lofi illustration of a small astronaut sitting on a tiny planet with headphones, looking at a huge glowing nebula and ringed planet, stars, purple and blue cosmic palette, soft and peaceful",
+      "fx": [
+        "stars",
+        "dust"
+      ]
     },
     {
       "id": "sunday-morning",
@@ -392,7 +410,10 @@
       ],
       "accent": "#FDE68A",
       "accent2": "#F472B6",
-      "art": "bright cozy anime-style lofi illustration of a sunny bedroom on a Sunday morning, sunlight streaming through curtains, plants, record player, pastel yellow and pink palette, fresh, happy"
+      "art": "bright cozy anime-style lofi illustration of a sunny bedroom on a Sunday morning, sunlight streaming through curtains, plants, record player, pastel yellow and pink palette, fresh, happy",
+      "fx": [
+        "dust"
+      ]
     },
     {
       "id": "winter-cabin",
@@ -457,7 +478,11 @@
       ],
       "accent": "#BAE6FD",
       "accent2": "#F97316",
-      "art": "cozy anime-style lofi illustration of a warm wooden cabin interior at night, crackling fireplace, snow falling outside the window, knitted blanket, hot cocoa, orange firelight and icy blue palette"
+      "art": "cozy anime-style lofi illustration of a warm wooden cabin interior at night, crackling fireplace, snow falling outside the window, knitted blanket, hot cocoa, orange firelight and icy blue palette",
+      "fx": [
+        "snow",
+        "embers"
+      ]
     },
     {
       "id": "ocean-sunset",
@@ -522,7 +547,10 @@
       ],
       "accent": "#FDBA74",
       "accent2": "#F43F5E",
-      "art": "anime-style lofi illustration of a quiet beach at sunset, gentle waves, palm trees, a small surf shack with fairy lights, golden orange and pink sky, warm and dreamy"
+      "art": "anime-style lofi illustration of a quiet beach at sunset, gentle waves, palm trees, a small surf shack with fairy lights, golden orange and pink sky, warm and dreamy",
+      "fx": [
+        "dust"
+      ]
     },
     {
       "id": "retro-synth",
@@ -587,7 +615,10 @@
       ],
       "accent": "#F472B6",
       "accent2": "#8B5CF6",
-      "art": "retro 80s synthwave illustration, a car driving on a neon grid highway toward a giant striped sunset, palm silhouettes, purple and magenta palette, glowing, cinematic"
+      "art": "retro 80s synthwave illustration, a car driving on a neon grid highway toward a giant striped sunset, palm silhouettes, purple and magenta palette, glowing, cinematic",
+      "fx": [
+        "stars"
+      ]
     },
     {
       "id": "zen-garden",
@@ -652,7 +683,11 @@
       ],
       "accent": "#86EFAC",
       "accent2": "#14B8A6",
-      "art": "serene anime-style lofi illustration of a Japanese zen garden with a small wooden tea house, koi pond, bamboo, misty mountains, soft green and teal palette, peaceful"
+      "art": "serene anime-style lofi illustration of a Japanese zen garden with a small wooden tea house, koi pond, bamboo, misty mountains, soft green and teal palette, peaceful",
+      "fx": [
+        "petals",
+        "dust"
+      ]
     },
     {
       "id": "jazz-library",
@@ -717,7 +752,10 @@
       ],
       "accent": "#FCD34D",
       "accent2": "#B45309",
-      "art": "cozy illustration of an old library at night with tall wooden bookshelves, a leather armchair, a record player playing vinyl, a saxophone on a stand, warm amber lamp light, smoky noir mood"
+      "art": "cozy illustration of an old library at night with tall wooden bookshelves, a leather armchair, a record player playing vinyl, a saxophone on a stand, warm amber lamp light, smoky noir mood",
+      "fx": [
+        "dust"
+      ]
     }
   ]
 }
